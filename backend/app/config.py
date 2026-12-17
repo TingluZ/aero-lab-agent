@@ -22,7 +22,11 @@ class Settings(BaseSettings):
     # app/llm.py; keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) go in backend/.env.
     AGENT_MODEL: str = "openai:gpt-6-luna"
 
-    model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", env_file_encoding="utf-8")
+    # extra="ignore": backend/.env also holds provider keys (OPENAI_API_KEY, ...) that app/llm.py
+    # reads itself; Settings must not reject them.
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
 
 settings = Settings()
