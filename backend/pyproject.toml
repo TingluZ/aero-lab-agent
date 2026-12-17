@@ -19,7 +19,12 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "httpx>=0.28", "ruff>=0.8"]
+dev = [
+    "pytest>=8",
+    "httpx>=0.28",
+    "ruff>=0.8",
+    "pyyaml>=6.0.5",
+]
 
 [tool.uv]
 package = false
