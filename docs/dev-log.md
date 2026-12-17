@@ -2,6 +2,46 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-17 · Phase 1 surrogate-only agent
+
+**Built**
+- `app/llm.py`: `AGENT_MODEL="<provider>:<model>"` picks the LLM; adding a provider is one entry
+  in `PROVIDER_KEYS`. Default `openai:gpt-6-luna` (T's choice). Decision 0006 updated.
+- `app/agent/`: Pydantic AI agent with five typed tools (name study, check training range,
+  predict a case or angle sweep, list cases, compare cases). Out-of-range predictions are
+  refused in code until the user confirms. Decision 0007.
+- Grounding: an output validator rejects answers with numbers no tool returned; after two
+  retries the turn shows stored results instead. `report.py` computes L/D, differences, % change,
+  best angle and lift slope.
+- `messages` table (+ migration) and `POST /api/studies/{id}/chat`, `GET .../messages`. Each
+  reply stores its tool calls, token use, latency and grounding result.
+- Vue: chat panel with a per-reply results table, ECharts Cl-vs-alpha plot (hollow points =
+  outside training range), "New chat" button. Login and page title no longer say "Lab
+  Appointment System".
+- Evals: 30 prompts, five checks, Wilson 95% intervals, `python -m evals.run` for real models.
+  CI runs them with a scripted oracle (no LLM, no key). Decision 0008.
+- Compose reads `backend/.env` (fixes T's "JWT_SECRET_KEY is missing"). `JWT_SECRET_KEY` must be
+  32+ characters. Decision 0009.
+- Pydantic AI's update check and banner are turned off (a server shouldn't phone home).
+
+**Checked**
+- 79 backend tests pass (SQLite), ruff clean, Alembic check clean, frontend builds.
+- Ran API + front end with a scripted model and clicked through a chat in Chromium: sweep
+  predicted, study renamed, table and plot drawn.
+- **Not** checked: a real LLM (no key in this environment), Docker Compose (no Docker daemon).
+
+**Found on the way**
+- The grounding regex read "46.8 m/s" as 46.8 million. Fixed and tested.
+
+**Next**
+- T: run the evals on gpt-6-luna (and Claude once an Anthropic key is set); decide whether
+  luna is good enough.
+- `GnnPredictor` (airfrans-fno-gnn PR #5 is merged), then the CFD comparison.
+- Logfire tracing; streaming replies.
+
+**Open questions for T**
+- None blocking.
+
 ## 2026-12-17 · Phase 0 scaffold
 
 **Built**

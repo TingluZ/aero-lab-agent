@@ -189,6 +189,8 @@ def test_chat_endpoint_round_trip(client, auth, monkeypatch):
         ("L/D is about 85", [84.6], []),
         ("Cl is 0.52", [0.51238], ["0.52"]),
         ("NACA 2412 at Re 3 million", [3e6], []),
+        ("Re 3.2M", [3.2e6], []),
+        ("46.8 m/s", [46.8], []),  # "m/s" is not "million"
         ("NACA 2412 gives 3 cases", [], []),  # airfoil codes and small counts are not checked
         ("about 12% more lift", [11.8], []),
         ("about 15% more lift", [11.8], ["15"]),

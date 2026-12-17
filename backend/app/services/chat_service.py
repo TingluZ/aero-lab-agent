@@ -6,8 +6,9 @@ user sees is always what the database holds.
 
 import time
 
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import AgentRunError, ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.usage import UsageLimits
 from sqlalchemy.orm import Session
 
 from app.agent import AgentDeps, build_agent
@@ -19,6 +20,7 @@ from app.models.user import User
 from app.services.study_service import get_owned_study
 
 HISTORY_TURNS = 10  # earlier turns replayed to the model; older ones stay stored but unsent
+LIMITS = UsageLimits(request_limit=12)  # model calls per turn: stops a looping agent
 
 _agent = build_agent()
 
@@ -45,20 +47,26 @@ def chat(db: Session, user: User, study_id: int, text: str, model=None) -> Messa
 
     start = time.perf_counter()
     try:
-        run = _agent.run_sync(text, deps=deps, model=model, message_history=history)
-    except UnexpectedModelBehavior as exc:
-        # Usually: the answer failed the grounding check on every retry. Show stored results
-        # instead of an unchecked answer.
+        run = _agent.run_sync(
+            text, deps=deps, model=model, message_history=history, usage_limits=LIMITS
+        )
+    except AgentRunError as exc:
+        # Most often the answer failed the grounding check on every retry: show the stored
+        # results instead of an unchecked answer. Or the provider failed (rate limit, outage).
+        if isinstance(exc, ModelAPIError):
+            content = f"The language model request failed ({type(exc).__name__}). Try again."
+        elif deps.case_ids:
+            content = (
+                "I couldn't write an answer whose numbers all trace back to stored results, so "
+                "here are the results themselves."
+            )
+        else:
+            content = "Sorry, I couldn't complete that request. Could you rephrase it?"
         reply = Message(
             study_id=study.id,
             role="assistant",
             kind="error",
-            content=(
-                "I couldn't write an answer whose numbers all trace back to stored results, so "
-                "here are the results themselves."
-                if deps.case_ids
-                else "Sorry, I couldn't complete that request. Could you rephrase it?"
-            ),
+            content=content,
             case_ids=deps.case_ids,
             model=_model_name(model),
             meta={"error": str(exc), "latency_s": time.perf_counter() - start},

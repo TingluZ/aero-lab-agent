@@ -11,6 +11,7 @@ cd backend && uv sync                      # install
 cd backend && uv run pytest -q             # tests (SQLite, no server needed)
 cd backend && uv run ruff check . && uv run ruff format --check .
 cd backend && uv run alembic revision --autogenerate -m "..."   # after changing a model
+cd backend && uv run python -m evals.run -m openai:gpt-6-luna    # real-model evals (needs keys)
 cd frontend && npm ci && npm run build
 docker compose up --build                  # PostgreSQL + API + worker (needs .env with JWT_SECRET_KEY)
 ```

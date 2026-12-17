@@ -17,7 +17,7 @@ from collections.abc import Iterable
 
 _AIRFOIL = re.compile(r"\bNACA[\s-]*\d{4,5}\b", re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.])[-+−]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?")
-_MILLION = re.compile(r"^\s*(million|m)\b", re.IGNORECASE)
+_MILLION = re.compile(r"^\s*(?:[Mm]illion\b|M\b(?!/))")  # "3 million", "3.2M"; not "46.8 m/s"
 SMALL_INTEGERS = 10
 
 

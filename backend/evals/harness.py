@@ -21,7 +21,7 @@ from pathlib import Path
 
 import yaml
 from pydantic_ai import capture_run_messages
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import AgentRunError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -32,6 +32,7 @@ from app.agent import AgentDeps, build_agent
 from app.database import Base
 from app.models.study import Study
 from app.models.user import User
+from app.services.chat_service import LIMITS
 from app.surrogate.naca import parse_naca4
 
 CASES_FILE = Path(__file__).parent / "cases.yaml"
@@ -77,9 +78,11 @@ def run_case(case: dict, model) -> CaseResult:
         start = time.perf_counter()
         with capture_run_messages() as messages:
             try:
-                run = build_agent().run_sync(case["prompt"], deps=deps, model=model)
+                run = build_agent().run_sync(
+                    case["prompt"], deps=deps, model=model, usage_limits=LIMITS
+                )
                 output, usage = run.output, run.usage
-            except UnexpectedModelBehavior as exc:
+            except AgentRunError as exc:
                 error = str(exc)
         latency = time.perf_counter() - start
 
