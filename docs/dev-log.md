@@ -2,6 +2,19 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-17 · Logfire tracing
+
+**Built**
+- `app/observability.py`: `setup_tracing()` configures Logfire and instruments Pydantic AI and
+  FastAPI. Called by the API (`aero-lab-api`), worker (`aero-lab-worker`) and evals
+  (`aero-lab-evals`). New settings `LOGFIRE_TOKEN`, `LOGFIRE_ENVIRONMENT`. Decision 0010.
+- Nothing is sent without a token, so tests and CI are unchanged.
+
+**Checked**: 81 tests pass, ruff clean. A local run with Pydantic AI's TestModel produced spans
+for the agent run and the `predict` tool call.
+
+**Next**: SQL spans when the SQLAlchemy instrumentation supports 2.1.
+
 ## 2026-12-17 · Phase 1 surrogate-only agent
 
 **Built**

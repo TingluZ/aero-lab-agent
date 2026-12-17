@@ -18,6 +18,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.llm import get_model
+from app.observability import setup_tracing
 from evals.harness import load_cases, run_case, summarise
 
 RESULTS_DIR = Path(__file__).parent / "results"
@@ -28,6 +29,7 @@ def main() -> None:
     parser.add_argument("-m", "--model", action="append", help="<provider>:<model>, repeatable")
     parser.add_argument("-k", "--filter", default="", help="only case ids containing this")
     args = parser.parse_args()
+    setup_tracing("aero-lab-evals")  # each prompt's agent run becomes a trace
     specs = args.model or [settings.AGENT_MODEL]
     cases = [c for c in load_cases() if args.filter in c["id"]]
 

@@ -10,6 +10,7 @@ from typing import Protocol
 
 from app.database import SessionLocal
 from app.models.case import Case, Result
+from app.observability import setup_tracing
 from app.services.job_service import claim_next_job, finish_job
 
 log = logging.getLogger("worker")
@@ -45,6 +46,7 @@ def run_once(db, solver: Solver) -> bool:
 
 def main(poll_seconds: float = 2.0) -> None:
     logging.basicConfig(level=logging.INFO)
+    setup_tracing("aero-lab-worker")
     solver = NotConfiguredSolver()
     log.info("worker started, solver=%s", solver.name)
     while True:

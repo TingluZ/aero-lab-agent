@@ -12,6 +12,7 @@ from app.common.exceptions import (
     validation_exception_handler,
 )
 from app.config import settings
+from app.observability import setup_tracing
 
 # Tables are created by Alembic migrations (alembic upgrade head), not at import time.
 settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -25,6 +26,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(api)
+setup_tracing("aero-lab-api", app=app)
 
 # Exception handlers - order matters; the catch-all goes last
 app.add_exception_handler(BusinessException, business_exception_handler)
