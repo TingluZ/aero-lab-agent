@@ -1,13 +1,22 @@
-from sqlalchemy.orm import sessionmaker, DeclarativeBase, Mapped, mapped_column
-from sqlalchemy import create_engine, DateTime
+from datetime import UTC, datetime
+
+from sqlalchemy import DateTime, create_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
 from app.config import settings
-from datetime import datetime
-
-engine = create_engine(
-    settings.DATABASE_URL,
-)
 
 
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def make_engine(url: str):
+    # SQLite needs this flag because FastAPI may use the session from another thread
+    args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    return create_engine(url, connect_args=args)
+
+
+engine = make_engine(settings.DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine, autoflush=False)
 
 
@@ -20,22 +29,10 @@ def get_db():
 
 
 class Base(DeclarativeBase):
-    id: Mapped[int] = mapped_column(
-        primary_key=True,
-        autoincrement=True,
-        comment="Primary key id",
-        sort_order=-1,
-    )
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True, sort_order=-1)
     create_time: Mapped[datetime] = mapped_column(
-        DateTime,
-        default=datetime.now,
-        comment="Create time",
-        sort_order=1,
+        DateTime(timezone=True), default=utcnow, sort_order=1
     )
     update_time: Mapped[datetime] = mapped_column(
-        DateTime,
-        default=datetime.now,
-        onupdate=datetime.now,
-        comment="Update time",
-        sort_order=2,
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, sort_order=2
     )

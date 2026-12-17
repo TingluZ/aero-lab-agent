@@ -42,7 +42,7 @@ service.interceptors.response.use(
         ElMessage.error('Login session has expired. Please log in again.')
         logout()
         router.push('/login')
-        return Promise.reject(data)
+        return Promise.reject(err)
       } else {
         ElMessage.error(err.response.data?.message || 'Request failed')
       }

@@ -42,4 +42,7 @@ htmlcov/
 *.sqlite
 *.sqlite3
 
-backend/uploads/
+backend/uploads/backend/uploads/
+
+# Personal Claude Code settings
+CLAUDE.local.md

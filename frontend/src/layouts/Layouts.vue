@@ -6,7 +6,7 @@
           style="flex: 1; display: flex; align-items: center; font-size: 24px; font-weight: bold"
         >
           <img style="width: 40px" src="@/assets/imgs/logo.png" alt="" />
-          <div style="margin: 5px">Lab Appointment System</div>
+          <div style="margin: 5px">Aero Lab</div>
         </div>
         <div style="display: flex; align-items: center">
           <el-dropdown @command="handleCommand">
@@ -26,18 +26,14 @@
       </el-header>
       <el-container>
         <el-aside width="220px">
-          <el-menu router style="height: 100%" default-active="/home">
+          <el-menu router style="height: 100%" :default-active="$route.path">
             <el-menu-item index="/manager/home">
               <el-icon><icon-menu /></el-icon>
               <span>Home</span>
             </el-menu-item>
-            <el-menu-item index="/manager/lab">
-              <el-icon><House /></el-icon>
-              <span>Lab Management</span>
-            </el-menu-item>
-            <el-menu-item index="/manager/equ">
-              <el-icon><Setting /></el-icon>
-              <span>Equipment Management</span>
+            <el-menu-item index="/manager/studies">
+              <el-icon><DataLine /></el-icon>
+              <span>Studies</span>
             </el-menu-item>
             <el-menu-item index="/manager/user" v-if="userInfo?.role === 'admin'">
               <el-icon><User /></el-icon>
@@ -57,8 +53,7 @@
 import router from '@/router'
 import { logout } from '@/utils/auth'
 import { useUser } from '@/utils/user'
-import { Document, Menu as IconMenu, Location, Setting, User } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { DataLine, Menu as IconMenu, User } from '@element-plus/icons-vue'
 
 const { userInfo } = useUser()
 
@@ -66,6 +61,7 @@ const handleCommand = (command) => {
   if (command === 'profile') {
     router.push('/manager/profile')
   } else if (command === 'logout') {
+    logout()
     router.push('/login')
   } else if (command === 'password') {
     router.push('/manager/password')

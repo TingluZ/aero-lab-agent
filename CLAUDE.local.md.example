@@ -1,0 +1,2 @@
+# Copy to CLAUDE.local.md (git-ignored) and set your own path.
+OBSIDIAN_NOTES_DIR=/Users/<you>/Obsidian/<vault>/Projects/aero-lab-agent

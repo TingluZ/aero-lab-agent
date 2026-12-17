@@ -45,3 +45,11 @@ export function deleteUserApi(userId) {
     method: 'delete'
   })
 }
+
+export function updateUserInfo(data) {
+  return request({
+    url: '/api/user/me',
+    method: 'put',
+    data
+  })
+}

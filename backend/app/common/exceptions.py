@@ -1,6 +1,7 @@
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+
 from app.common.response import Response
 
 
@@ -33,8 +34,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     """Parameter exception handler"""
     return JSONResponse(
         status_code=422,
-        content=Response.error(
-            code=422, message="Request parameter error."
+        content=Response(
+            code=422,
+            message="Request parameter error.",
+            data=[{"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()],
         ).model_dump(),
     )
 
