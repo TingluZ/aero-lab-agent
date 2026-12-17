@@ -31,9 +31,15 @@ class LLMConfigError(RuntimeError):
 
 
 def _secret(name: str) -> str | None:
-    # Docker Compose puts backend/.env into the environment; a local run reads the file itself.
-    # Settings doesn't declare the keys, so adding a provider never touches config.py.
-    return os.environ.get(name) or dotenv_values(BASE_DIR / ".env").get(name) or None
+    """backend/.env first, then the environment.
+
+    The file wins so this project always uses its own key, even when the shell exports a
+    same-named key for another project (e.g. OPENAI_API_KEY in ~/.zshrc); that keeps usage
+    per project visible on the provider's dashboard. In Docker the file is loaded into the
+    environment by Compose, so both lookups agree. Settings doesn't declare the keys, so adding
+    a provider never touches config.py.
+    """
+    return dotenv_values(BASE_DIR / ".env").get(name) or os.environ.get(name) or None
 
 
 def split_model_spec(spec: str) -> tuple[str, str]:
