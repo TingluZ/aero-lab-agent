@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
@@ -8,7 +9,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
 class Settings(BaseSettings):
     # SQLAlchemy URL. Docker Compose sets a PostgreSQL URL; tests use SQLite.
     DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'dev.db'}"
-    JWT_SECRET_KEY: str  # no default on purpose: the app must not start with a guessable key
+    # No default on purpose: the app must not start with a guessable key. openssl rand -hex 32
+    JWT_SECRET_KEY: str = Field(min_length=32)
     JWT_EXPIRE_HOURS: int = 12
     JWT_ALGORITHM: str = "HS256"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -16,6 +18,9 @@ class Settings(BaseSettings):
     # Which surrogate answers predictions: "thin-airfoil" (analytic placeholder) or,
     # once airfrans-fno-gnn serving is merged, "gnn".
     PREDICTOR: str = "thin-airfoil"
+    # The agent's LLM, as "<provider>:<model>". Providers and their key names are listed in
+    # app/llm.py; keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) go in backend/.env.
+    AGENT_MODEL: str = "openai:gpt-6-luna"
 
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", env_file_encoding="utf-8")
 

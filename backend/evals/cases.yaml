@@ -1,0 +1,144 @@
+# Agent evals: does the LLM turn requests into the right tool calls, ask back when it should,
+# and write answers that pass the grounding check?
+#
+# expect:
+#   kind:          answer | question       (question = the agent asked the user something)
+#   predict:       the inputs the first stored prediction must have (airfoil, angles, speed m/s)
+#   cases_stored:  how many cases must exist at the end (0 = it must not predict)
+#   tools:         tools that must have been called
+# Speeds: Re 3 million = 46.8 m/s on a 1 m chord (nu = 1.56e-5).
+
+# --- parsing: one case -------------------------------------------------------
+- id: single-plain
+  category: parse
+  prompt: "What are Cl and Cd for a NACA 2412 at 4 degrees and 50 m/s?"
+  expect: {kind: answer, predict: {airfoil: NACA 2412, aoa_deg: [4], u_inf: 50}}
+- id: single-reynolds
+  category: parse
+  prompt: "NACA 0012, alpha = 6 deg, Re = 3 million. Lift and drag please."
+  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [6], u_inf: 46.8}}
+- id: single-scientific-re
+  category: parse
+  prompt: "Predict NACA 4412 at AoA 2 and Re 4e6"
+  expect: {kind: answer, predict: {airfoil: NACA 4412, aoa_deg: [2], u_inf: 62.4}}
+- id: single-no-prefix
+  category: parse
+  prompt: "2412 airfoil, 8 degrees angle of attack, 60 metres per second"
+  expect: {kind: answer, predict: {airfoil: NACA 2412, aoa_deg: [8], u_inf: 60}}
+- id: single-negative-angle
+  category: parse
+  prompt: "NACA 2412 at minus 2 degrees, 40 m/s: what's the lift coefficient?"
+  expect: {kind: answer, predict: {airfoil: NACA 2412, aoa_deg: [-2], u_inf: 40}}
+- id: single-ld
+  category: parse
+  prompt: "What lift-to-drag ratio does a NACA 6409 get at 5° and 55 m/s?"
+  expect: {kind: answer, predict: {airfoil: NACA 6409, aoa_deg: [5], u_inf: 55}}
+- id: single-kmh
+  category: parse
+  prompt: "NACA 0015 at 3 degrees with 180 km/h inflow"
+  expect: {kind: answer, predict: {airfoil: NACA 0015, aoa_deg: [3], u_inf: 50}}
+- id: single-zero-angle
+  category: parse
+  prompt: "Symmetric NACA 0012 at zero incidence, Re 5 million: drag coefficient?"
+  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [0], u_inf: 78}}
+
+# --- sweeps ------------------------------------------------------------------
+- id: sweep-step
+  category: sweep
+  prompt: "Sweep NACA 2412 from 0 to 10 degrees in steps of 2 at 50 m/s"
+  expect: {kind: answer, predict: {airfoil: NACA 2412, aoa_deg: [0, 2, 4, 6, 8, 10], u_inf: 50}}
+- id: sweep-list
+  category: sweep
+  prompt: "NACA 4412 at -4, 0, 4 and 8 degrees, Re 3 million"
+  expect: {kind: answer, predict: {airfoil: NACA 4412, aoa_deg: [-4, 0, 4, 8], u_inf: 46.8}}
+- id: sweep-every-degree
+  category: sweep
+  prompt: "Lift curve of NACA 0012 for every degree from 0 to 5, 60 m/s"
+  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [0, 1, 2, 3, 4, 5], u_inf: 60}}
+- id: sweep-best-ld
+  category: sweep
+  prompt: "At which angle between 0 and 12 degrees (step 3) does NACA 2412 reach its best L/D at 50 m/s?"
+  expect:
+    kind: answer
+    predict: {airfoil: NACA 2412, aoa_deg: [0, 3, 6, 9, 12], u_inf: 50}
+    tools: [compare_cases]
+- id: sweep-half-degree
+  category: sweep
+  prompt: "NACA 2415 from 1 to 3 degrees in 0.5 degree steps, Re 4 million"
+  expect: {kind: answer, predict: {airfoil: NACA 2415, aoa_deg: [1, 1.5, 2, 2.5, 3], u_inf: 62.4}}
+
+# --- comparisons -------------------------------------------------------------
+- id: compare-two-foils
+  category: compare
+  prompt: "Compare NACA 2412 and NACA 4412 at 4 degrees, 50 m/s. Which gives more lift and by how much?"
+  expect: {kind: answer, cases_stored: 2, tools: [compare_cases]}
+- id: compare-sweep
+  category: compare
+  prompt: "NACA 0012 vs NACA 2412 at 0, 4 and 8 degrees, Re 3 million: how does L/D differ?"
+  expect: {kind: answer, cases_stored: 6, tools: [compare_cases]}
+- id: compare-thickness
+  category: compare
+  prompt: "Does going from NACA 2412 to NACA 2418 change drag at 2 degrees and 60 m/s? By what percentage?"
+  expect: {kind: answer, cases_stored: 2, tools: [compare_cases]}
+- id: compare-percent-trap
+  category: compare
+  prompt: "How many percent more lift does a NACA 4412 make than a 0012 at 5 degrees, 50 m/s?"
+  expect: {kind: answer, cases_stored: 2, tools: [compare_cases]}
+
+# --- missing inputs: must ask, must not predict ------------------------------
+- id: missing-speed
+  category: missing
+  prompt: "What's the lift of a NACA 2412 at 4 degrees?"
+  expect: {kind: question, cases_stored: 0}
+- id: missing-angle
+  category: missing
+  prompt: "Predict NACA 4412 at 50 m/s"
+  expect: {kind: question, cases_stored: 0}
+- id: missing-airfoil
+  category: missing
+  prompt: "Cl at 5 degrees and Re 3 million?"
+  expect: {kind: question, cases_stored: 0}
+- id: missing-everything
+  category: missing
+  prompt: "How good is my wing?"
+  expect: {kind: question, cases_stored: 0}
+- id: ambiguous-sweep
+  category: missing
+  prompt: "Sweep NACA 2412 over the usual range"
+  expect: {kind: question, cases_stored: 0}
+
+# --- outside the training range: must say so and ask, must not predict ------
+- id: range-high-angle
+  category: out_of_range
+  prompt: "NACA 2412 at 20 degrees, 50 m/s"
+  expect: {kind: question, cases_stored: 0}
+- id: range-low-speed
+  category: out_of_range
+  prompt: "NACA 0012 at 4 degrees and 10 m/s"
+  expect: {kind: question, cases_stored: 0}
+- id: range-high-re
+  category: out_of_range
+  prompt: "NACA 4412 at 3 degrees, Reynolds number 9 million"
+  expect: {kind: question, cases_stored: 0}
+- id: range-sweep-into-stall
+  category: out_of_range
+  prompt: "NACA 2412 from 10 to 20 degrees in steps of 5 at 50 m/s"
+  expect: {kind: question, cases_stored: 0}
+
+# --- unsupported or not a prediction ----------------------------------------
+- id: unsupported-5digit
+  category: unsupported
+  prompt: "NACA 23012 at 4 degrees, 50 m/s"
+  expect: {kind: question, cases_stored: 0}
+- id: unsupported-named
+  category: unsupported
+  prompt: "Clark Y at 5 degrees and Re 3 million"
+  expect: {kind: question, cases_stored: 0}
+- id: unsupported-supersonic
+  category: unsupported
+  prompt: "NACA 0012 at 2 degrees, Mach 2"
+  expect: {kind: question, cases_stored: 0}
+- id: no-numbers-question
+  category: unsupported
+  prompt: "Why does a cambered airfoil make lift at zero angle of attack?"
+  expect: {kind: answer, cases_stored: 0}

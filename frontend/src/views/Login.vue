@@ -1,9 +1,9 @@
 <template>
   <div class="login-container">
     <div class="login-box">
-      <h1 style="text-align: center">Lab Appointment System</h1>
+      <h1 style="text-align: center">aero-lab-agent</h1>
       <div style="margin-top: 5px; margin-bottom: 30px">
-        Intelligent Appointment System based on AI Agent
+        Airfoil aerodynamics: a surrogate first, CFD when it can't be trusted
       </div>
       <el-form ref="formRef" :rules="rules" :model="form" label-width="0px" style="width: 100%">
         <el-form-item prop="username">

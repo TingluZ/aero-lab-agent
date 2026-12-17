@@ -1,9 +1,7 @@
 <template>
   <div class="register-container">
     <div class="register-box">
-      <h1 style="text-align: center; margin-bottom: 20px">
-        Welcome to Register the Lab Appointment System
-      </h1>
+      <h1 style="text-align: center; margin-bottom: 20px">Create an aero-lab-agent account</h1>
       <el-form ref="formRef" :rules="rules" :model="form" label-width="0px" style="width: 100%">
         <el-form-item prop="username">
           <el-input

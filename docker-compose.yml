@@ -17,10 +17,11 @@ services:
 
   api:
     build: ./backend
+    # Secrets and settings (JWT_SECRET_KEY, API keys) come from backend/.env, the same file used
+    # without Docker. Values under `environment` override it for the container.
+    env_file: &backend-env-file ./backend/.env
     environment: &backend-env
       DATABASE_URL: postgresql+psycopg://aero:aero@db:5432/aero_lab
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env next to this file}
-      PREDICTOR: thin-airfoil
     ports: ["8000:8000"]
     volumes: [uploads:/app/uploads]
     depends_on:
@@ -29,6 +30,7 @@ services:
   worker:
     build: ./backend
     command: ["python", "-m", "app.worker"]
+    env_file: *backend-env-file
     environment: *backend-env
     depends_on:
       api: {condition: service_started}   # api applies the migrations

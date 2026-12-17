@@ -1,12 +1,15 @@
 <template>
   <el-row :gutter="16">
     <!-- Study list -->
-    <el-col :span="7">
+    <el-col :span="5">
       <el-card shadow="never">
         <template #header>
           <div style="display: flex; justify-content: space-between; align-items: center">
             <span>Studies</span>
-            <el-button size="small" type="primary" @click="showNewStudy = true">New</el-button>
+            <span>
+              <el-button size="small" @click="showNewStudy = true">New</el-button>
+              <el-button size="small" type="primary" @click="newChat">New chat</el-button>
+            </span>
           </div>
         </template>
         <el-empty v-if="!studies.length" description="No studies yet" :image-size="60" />
@@ -18,8 +21,26 @@
       </el-card>
     </el-col>
 
-    <!-- Cases of the selected study -->
-    <el-col :span="17">
+    <!-- Selected study: agent chat, Cl-alpha plot, then the cases table -->
+    <el-col :span="19">
+      <el-row v-if="selectedId" :gutter="16" style="margin-bottom: 16px">
+        <el-col :span="13">
+          <el-card shadow="never">
+            <template #header>Ask the agent</template>
+            <ChatPanel :study-id="selectedId" @changed="refresh" />
+          </el-card>
+        </el-col>
+        <el-col :span="11">
+          <el-card shadow="never">
+            <template #header>Lift curve (Cl vs angle of attack)</template>
+            <el-empty v-if="!cases.length" description="No cases yet" :image-size="60" />
+            <ClAlphaChart v-else :cases="cases" />
+            <p style="color: #999; font-size: 12px; margin: 4px 0 0">
+              Hollow points are outside the training range.
+            </p>
+          </el-card>
+        </el-col>
+      </el-row>
       <el-card shadow="never" v-if="selectedId">
         <template #header>Cases</template>
         <el-form :model="caseForm" inline @submit.prevent="addCase">
@@ -72,10 +93,7 @@
           </el-table-column>
           <el-table-column width="110">
             <template #default="{ row }">
-              <el-button
-                size="small"
-                :disabled="row.status === 'verifying'"
-                @click="verify(row)"
+              <el-button size="small" :disabled="row.status === 'verifying'" @click="verify(row)"
                 >Verify CFD</el-button
               >
             </template>
@@ -107,6 +125,8 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import ChatPanel from '@/components/ChatPanel.vue'
+import ClAlphaChart from '@/components/ClAlphaChart.vue'
 import {
   createCaseApi,
   createStudyApi,
@@ -146,6 +166,19 @@ async function addStudy() {
   studyForm.description = ''
   await loadStudies()
   await selectStudy(res.data.id)
+}
+
+// A chat starts as an empty study; the agent names it from the first question.
+async function newChat() {
+  const res = await createStudyApi({ name: 'New study' })
+  if (res.code !== 200) return
+  await loadStudies()
+  await selectStudy(res.data.id)
+}
+
+async function refresh() {
+  await loadStudies()
+  await selectStudy(selectedId.value)
 }
 
 async function addCase() {

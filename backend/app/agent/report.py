@@ -1,0 +1,70 @@
+"""Numbers the user sees are computed here, from stored results, never by the LLM.
+
+`case_row` turns one stored case into a flat row (Cl, Cd, L/D, Reynolds number, trust).
+`compare` derives everything a comparison needs (differences, best L/D, lift slope), so when
+the agent says "4412 gives 0.21 more lift", 0.21 was subtracted by this code, not by the model.
+"""
+
+from collections import defaultdict
+from itertools import combinations
+
+from app.models.case import Case
+from app.surrogate.envelope import CHORD, NU
+
+
+def case_row(case: Case) -> dict:
+    result = case.results[-1]  # newest: the solver's result, once it exists, comes last
+    return {
+        "case_id": case.id,
+        "airfoil": case.airfoil,
+        "aoa_deg": case.aoa_deg,
+        "u_inf": case.u_inf,
+        "reynolds": round(case.u_inf * CHORD / NU),
+        "cl": result.cl,
+        "cd": result.cd,
+        "l_over_d": result.cl / result.cd if result.cd else None,
+        "source": result.source,
+        "in_envelope": bool(case.trust.get("in_envelope", False)),
+        "trust_reasons": list(case.trust.get("reasons", [])),
+    }
+
+
+def compare(rows: list[dict]) -> dict:
+    """Per-airfoil summary plus pairwise differences at matching angle and speed."""
+    by_foil: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        by_foil[row["airfoil"]].append(row)
+
+    summary = {}
+    for foil, foil_rows in by_foil.items():
+        foil_rows.sort(key=lambda r: r["aoa_deg"])
+        best = max(foil_rows, key=lambda r: r["l_over_d"] or float("-inf"))
+        entry = {
+            "n_cases": len(foil_rows),
+            "best_l_over_d": best["l_over_d"],
+            "best_l_over_d_aoa_deg": best["aoa_deg"],
+            "cl_max_in_set": max(r["cl"] for r in foil_rows),
+        }
+        if len(foil_rows) >= 2 and foil_rows[-1]["aoa_deg"] != foil_rows[0]["aoa_deg"]:
+            first, last = foil_rows[0], foil_rows[-1]
+            entry["lift_slope_per_deg"] = (last["cl"] - first["cl"]) / (
+                last["aoa_deg"] - first["aoa_deg"]
+            )
+        summary[foil] = entry
+
+    differences = []
+    for a, b in combinations(sorted(by_foil), 2):
+        index_b = {(r["aoa_deg"], r["u_inf"]): r for r in by_foil[b]}
+        for ra in by_foil[a]:
+            rb = index_b.get((ra["aoa_deg"], ra["u_inf"]))
+            if rb is None:
+                continue
+            diff = {"airfoil_a": a, "airfoil_b": b, "aoa_deg": ra["aoa_deg"], "u_inf": ra["u_inf"]}
+            for key in ("cl", "cd", "l_over_d"):
+                va, vb = ra[key], rb[key]
+                if va is None or vb is None:
+                    continue
+                diff[f"{key}_b_minus_a"] = vb - va
+                diff[f"{key}_change_pct"] = (vb - va) / abs(va) * 100 if va else None
+            differences.append(diff)
+    return {"per_airfoil": summary, "differences": differences}
