@@ -11,7 +11,7 @@ const router = createRouter({
       component: () => import('@/layouts/Layouts.vue'),
       children: [
         { path: 'home', name: 'Home', component: () => import('@/views/Home.vue') },
-        { path: 'lab', name: 'Lab', component: () => import('@/views/Lab.vue') },
+        { path: 'studies', name: 'Studies', component: () => import('@/views/Studies.vue') },
         { path: 'profile', name: 'Profile', component: () => import('@/views/Profile.vue') },
         { path: 'password', name: 'Password', component: () => import('@/views/Password.vue') },
         { path: 'user', name: 'User', component: () => import('@/views/User.vue') }

@@ -97,7 +97,7 @@
         </el-form-item>
         <el-form-item label="Role" prop="role">
           <el-select v-model="form.role">
-            <el-option label="student" value="student"></el-option>
+            <el-option label="user" value="user"></el-option>
             <el-option label="admin" value="admin"></el-option>
           </el-select>
         </el-form-item>
@@ -141,7 +141,7 @@ const formRef = ref()
 const form = reactive({
   username: '',
   name: '',
-  role: 'student',
+  role: 'user',
   email: '',
   phone: '',
   avatar: '',
@@ -168,7 +168,7 @@ const resetForm = () => {
     id: null,
     username: '',
     name: '',
-    role: 'student',
+    role: 'user',
     email: '',
     phone: '',
     avatar: '',
