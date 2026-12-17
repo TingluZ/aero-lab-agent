@@ -1,12 +1,14 @@
 import os
+import shutil
 import time
 import uuid
-import shutil
 from pathlib import Path
+
 from fastapi import APIRouter, File, UploadFile
-from app.common.response import Response
+
 from app.common.exceptions import BusinessException
-from app.config import ALLOWED_EXTENSIONS, BASE_DIR, MAX_FILE_SIZE, UPLOAD_DIR
+from app.common.response import Response
+from app.config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE, settings
 from app.schemas.file import FileResponse
 
 router = APIRouter(prefix="/files", tags=["File management"])
@@ -27,11 +29,11 @@ def upload(file: UploadFile = File(...)):
     # check file size
     if file.size and file.size > MAX_FILE_SIZE:
         raise BusinessException(
-            message=f"File size cannot exceed {MAX_FILE_SIZE //1024 // 1024}MB"
+            message=f"File size cannot exceed {MAX_FILE_SIZE // 1024 // 1024}MB"
         )
     # set unique file name
     disk_name = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}{ext}"
-    save_path = UPLOAD_DIR / disk_name
+    save_path = settings.UPLOAD_DIR / disk_name
 
     with open(save_path, "wb") as f:
         shutil.copyfileobj(file.file, f)

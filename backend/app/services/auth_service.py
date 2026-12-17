@@ -1,10 +1,11 @@
 from sqlalchemy.orm import Session
-from app.models.user import User
+
 from app.common.exceptions import BusinessException
+from app.models.user import User
 from app.schemas.auth import LoginRequest, LoginResponse, RegisterRequest
 from app.schemas.user import UserResponse
-from app.utils.password import verify_password, hash_password
 from app.utils.jwt import create_access_token
+from app.utils.password import hash_password, verify_password
 
 
 def login(db: Session, data: LoginRequest):
@@ -33,7 +34,7 @@ def register(db: Session, data: RegisterRequest):
         username=data.username,
         password=hash_password(data.password),
         name=data.name or data.username,
-        role="student",
+        role="user",
         status=1,
     )
     db.add(user_model)

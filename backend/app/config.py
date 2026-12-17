@@ -1,28 +1,30 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent  # backend root path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str  # = "mysql+pymysql://root:12345678@127.0.0.1:3306/lab_agent"
-    JWT_SECRET_KEY: str
-    JWT_EXPIRE_HOURS: int
+    # SQLAlchemy URL. Docker Compose sets a PostgreSQL URL; tests use SQLite.
+    DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'dev.db'}"
+    JWT_SECRET_KEY: str  # no default on purpose: the app must not start with a guessable key
+    JWT_EXPIRE_HOURS: int = 12
     JWT_ALGORITHM: str = "HS256"
-    model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
-        env_file_encoding="utf-8",
-    )
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    UPLOAD_DIR: Path = BASE_DIR / "uploads"
+    # Which surrogate answers predictions: "thin-airfoil" (analytic placeholder) or,
+    # once airfrans-fno-gnn serving is merged, "gnn".
+    PREDICTOR: str = "thin-airfoil"
+
+    model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", env_file_encoding="utf-8")
 
 
 settings = Settings()
 
+MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
-UPLOAD_DIR = BASE_DIR / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-MAX_FILE_SIZE = 100 * 1024 * 1024  # 100M
-
-
+# Images for avatars, documents for reports, and airfoil coordinate files (.dat, .csv)
 ALLOWED_EXTENSIONS = {
     ".jpg",
     ".jpeg",
@@ -30,9 +32,8 @@ ALLOWED_EXTENSIONS = {
     ".gif",
     ".webp",
     ".pdf",
-    ".doc",
-    ".docx",
-    ".xls",
-    ".xlsx",
     ".zip",
+    ".dat",
+    ".csv",
+    ".txt",
 }

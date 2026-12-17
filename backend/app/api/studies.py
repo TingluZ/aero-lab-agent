@@ -1,0 +1,86 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.common.response import Response
+from app.database import get_db
+from app.dependencies.auth import get_current_user
+from app.models.user import User
+from app.schemas.case import CaseCreate, CaseOut, JobOut
+from app.schemas.study import StudyCreate, StudyOut, StudyUpdate
+from app.services import case_service, study_service
+
+router = APIRouter(tags=["Studies and cases"])
+
+
+@router.get("/studies")
+def list_studies(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    studies = study_service.list_studies(db, user)
+    return Response.success(data=[StudyOut.model_validate(s) for s in studies])
+
+
+@router.post("/studies")
+def create_study(
+    data: StudyCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    study = study_service.create_study(db, user, data)
+    return Response.success(data=StudyOut.model_validate(study))
+
+
+@router.put("/studies/{study_id}")
+def update_study(
+    study_id: int,
+    data: StudyUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    study = study_service.update_study(db, user, study_id, data)
+    return Response.success(data=StudyOut.model_validate(study))
+
+
+@router.delete("/studies/{study_id}")
+def delete_study(
+    study_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    study_service.delete_study(db, user, study_id)
+    return Response.success()
+
+
+@router.get("/studies/{study_id}/cases")
+def list_cases(
+    study_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    study = study_service.get_owned_study(db, user, study_id)
+    return Response.success(data=[_case_out(c) for c in study.cases])
+
+
+@router.post("/studies/{study_id}/cases")
+def create_case(
+    study_id: int,
+    data: CaseCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Predict a case with the surrogate and store the result."""
+    case = case_service.create_case(db, user, study_id, data)
+    return Response.success(data=_case_out(case))
+
+
+@router.get("/cases/{case_id}")
+def get_case(case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return Response.success(data=_case_out(case_service.get_owned_case(db, user, case_id)))
+
+
+@router.post("/cases/{case_id}/verify")
+def verify_case(
+    case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Queue a CFD solver run for this case."""
+    job = case_service.request_verification(db, user, case_id)
+    return Response.success(data=JobOut.model_validate(job))
+
+
+def _case_out(case) -> CaseOut:
+    out = CaseOut.model_validate(case)
+    for result in out.results:
+        result.l_over_d = result.cl / result.cd if result.cd else None
+    return out

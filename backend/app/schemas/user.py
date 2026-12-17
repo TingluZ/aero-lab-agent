@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserResponse(BaseModel):
@@ -15,25 +15,30 @@ class UserResponse(BaseModel):
 
 
 class UserCreateRequest(BaseModel):
-    username: str
-    password: str = "123"
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=8)  # no default password
     name: str | None = None
     email: str | None = None
     phone: str | None = None
     avatar: str | None = None
-    role: str = "student"
+    role: str = Field(default="user", pattern="^(user|admin)$")
     status: int = 1
 
 
-class UserUpdateRequest(BaseModel):
+class UserSelfUpdate(BaseModel):
+    """What a user may change about themselves (not role or status)."""
+
     name: str | None = None
     email: str | None = None
     phone: str | None = None
     avatar: str | None = None
-    role: str | None = None
+
+
+class UserAdminUpdate(UserSelfUpdate):
+    role: str | None = Field(default=None, pattern="^(user|admin)$")
     status: int | None = None
 
 
 class PasswordUpdateRequest(BaseModel):
     old_password: str
-    new_password: str
+    new_password: str = Field(min_length=8)

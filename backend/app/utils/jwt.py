@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+
 import jwt
 
 from app.config import settings
@@ -6,13 +7,11 @@ from app.config import settings
 
 def create_access_token(user_id: int) -> str:
     """Create JWT token"""
-    expire = datetime.now() + timedelta(hours=settings.JWT_EXPIRE_HOURS)
+    expire = datetime.now(UTC) + timedelta(hours=settings.JWT_EXPIRE_HOURS)
 
     payload = {"user_id": user_id, "exp": expire}  # exp
 
-    return jwt.encode(
-        payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
-    )
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
 def decode_access_token(token) -> dict:
