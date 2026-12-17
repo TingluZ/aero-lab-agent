@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     # Without one, tracing is a no-op and nothing leaves the machine.
     LOGFIRE_TOKEN: str | None = None
     LOGFIRE_ENVIRONMENT: str = "local"
+    LOGFIRE_SEND: bool = True  # tests set this to false so they never send traces
 
     # extra="ignore": backend/.env also holds provider keys (OPENAI_API_KEY, ...) that app/llm.py
     # reads itself; Settings must not reject them.

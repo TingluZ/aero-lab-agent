@@ -7,6 +7,7 @@ _tmp = Path(tempfile.mkdtemp(prefix="aero-lab-test-"))
 os.environ["JWT_SECRET_KEY"] = "test-secret-not-for-production-use-32b"
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp / 'test.db'}"
 os.environ["UPLOAD_DIR"] = str(_tmp / "uploads")
+os.environ["LOGFIRE_SEND"] = "false"  # never send test traces, even with backend/.logfire/
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

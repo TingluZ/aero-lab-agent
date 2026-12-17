@@ -2,6 +2,15 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-17 · Keep tests and images out of Logfire
+
+- New setting `LOGFIRE_SEND` (default true). `tests/conftest.py` sets it to false, so `pytest`
+  never sends spans, even when `backend/.logfire/` exists after `logfire auth`.
+  `test_tests_never_send_traces` fails without it.
+- `.logfire` added to `backend/.dockerignore`, so local Logfire credentials are not copied into
+  the Docker image. Containers send traces only with `LOGFIRE_TOKEN` in `backend/.env`.
+- Checked: 84 tests pass, ruff clean.
+
 ## 2026-12-17 · Verify Logfire end to end, fix API startup crash
 
 **Built**
