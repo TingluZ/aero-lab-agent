@@ -1,0 +1,45 @@
+# Frontend-specific rules live in frontend/.gitignore
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+*.sw?
+.vscode/*
+!.vscode/extensions.json
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+logs/
+*.log
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+
+# Backend: Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+backend/uploads/
