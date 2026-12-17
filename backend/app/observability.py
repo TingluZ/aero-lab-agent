@@ -53,7 +53,7 @@ def setup_tracing(service_name: str, *, app=None) -> None:
     global _configured
     if not _configured:
         logfire.configure(
-            send_to_logfire="if-token-present",
+            send_to_logfire="if-token-present" if settings.LOGFIRE_SEND else False,
             token=settings.LOGFIRE_TOKEN,
             service_name=service_name,
             environment=settings.LOGFIRE_ENVIRONMENT,
