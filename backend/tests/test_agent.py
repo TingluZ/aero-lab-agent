@@ -198,3 +198,14 @@ def test_chat_endpoint_round_trip(client, auth, monkeypatch):
 )
 def test_grounding_check(text, allowed, bad):
     assert ungrounded_numbers(text, allowed) == bad
+
+
+def test_project_env_file_key_beats_shell_key(monkeypatch):
+    """A key exported in the shell for another project must not replace this project's key."""
+    from app.llm import _secret
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-from-shell")
+    monkeypatch.setattr("app.llm.dotenv_values", lambda path: {"OPENAI_API_KEY": "sk-from-file"})
+    assert _secret("OPENAI_API_KEY") == "sk-from-file"
+    monkeypatch.setattr("app.llm.dotenv_values", lambda path: {})
+    assert _secret("OPENAI_API_KEY") == "sk-from-shell"  # falls back when the file has none
