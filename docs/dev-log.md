@@ -2,6 +2,25 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-17 · Verify Logfire end to end, fix API startup crash
+
+**Built**
+- Connected the project to Logfire (EU, org `tingluz`, project `aero-lab-agent`); the SDK
+  credential lives in `backend/.logfire/` (gitignored, mode 0600).
+- Running the real service exposed a crash: `uvicorn app.main:app` failed at startup because
+  Logfire 6.2's FastAPI patch can't handle FastAPI 0.168's `request=None` lifespan call.
+  Added `_guard_lifespan_dependencies()` in `app/observability.py` and
+  `test_app_starts_with_lifespan`. Decision 0011.
+
+**Checked**: 83 tests pass, ruff clean. Ran uvicorn, sent `GET /health?marker=...`, and found
+that span in Logfire (`aero-lab-api`, environment `local`).
+
+**Note**: with `backend/.logfire/` present, local `pytest` runs also send spans (the
+"no token, nothing sent" rule only holds on machines without the credential or in CI).
+
+**Next**: exercise a chat turn to see the agent/tool spans from the real API; decide whether
+tests should force `send_to_logfire=False`.
+
 ## 2026-12-17 · Logfire tracing
 
 **Built**

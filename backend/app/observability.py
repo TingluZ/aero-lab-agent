@@ -12,11 +12,41 @@ Traces are sent only if LOGFIRE_TOKEN is set in backend/.env, or you've run `log
 `logfire projects use` on this machine. Otherwise this is a no-op: tests and CI send nothing.
 """
 
+from functools import wraps
+
+import fastapi.routing
 import logfire
 
 from app.config import settings
 
 _configured = False
+_lifespan_guarded = False
+
+
+def _guard_lifespan_dependencies() -> None:
+    """Keep Logfire's FastAPI patch away from startup dependency solving.
+
+    FastAPI >= 0.168 solves app-level dependencies at startup with request=None. Logfire 6.2's
+    patched solve_dependencies reads request.scope unconditionally, so the API crashed on boot
+    under uvicorn (TestClient skips the lifespan, which hid it). With no request there is
+    nothing to trace, so call FastAPI's original. Drop this once Logfire handles request=None.
+    """
+    global _lifespan_guarded
+    if _lifespan_guarded:
+        return
+    patched = fastapi.routing.solve_dependencies
+    original = getattr(patched, "__wrapped__", None)
+    if original is None:  # Logfire didn't patch it (or changed how): nothing to guard
+        return
+
+    @wraps(original)
+    async def guarded(*, request, **kwargs):
+        if request is None:
+            return await original(request=None, **kwargs)
+        return await patched(request=request, **kwargs)
+
+    fastapi.routing.solve_dependencies = guarded
+    _lifespan_guarded = True
 
 
 def setup_tracing(service_name: str, *, app=None) -> None:
@@ -33,3 +63,4 @@ def setup_tracing(service_name: str, *, app=None) -> None:
         _configured = True
     if app is not None:
         logfire.instrument_fastapi(app)
+        _guard_lifespan_dependencies()
