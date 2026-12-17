@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # Which surrogate answers predictions: "thin-airfoil" (analytic placeholder) or,
     # once airfrans-fno-gnn serving is merged, "gnn".
     PREDICTOR: str = "thin-airfoil"
+    # The agent's LLM, as "<provider>:<model>". Providers and their key names are listed in
+    # app/llm.py; keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) go in backend/.env.
+    AGENT_MODEL: str = "openai:gpt-6-luna"
 
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", env_file_encoding="utf-8")
 

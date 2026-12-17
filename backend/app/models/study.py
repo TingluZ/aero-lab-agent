@@ -16,3 +16,6 @@ class Study(Base):
     cases: Mapped[list["Case"]] = relationship(  # noqa: F821
         back_populates="study", cascade="all, delete-orphan", order_by="Case.id"
     )
+    messages: Mapped[list["Message"]] = relationship(  # noqa: F821
+        back_populates="study", cascade="all, delete-orphan", order_by="Message.id"
+    )

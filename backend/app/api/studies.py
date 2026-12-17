@@ -6,8 +6,9 @@ from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.schemas.case import CaseCreate, CaseOut, JobOut
+from app.schemas.message import ChatIn, MessageOut
 from app.schemas.study import StudyCreate, StudyOut, StudyUpdate
-from app.services import case_service, study_service
+from app.services import case_service, chat_service, study_service
 
 router = APIRouter(tags=["Studies and cases"])
 
@@ -77,6 +78,34 @@ def verify_case(
     """Queue a CFD solver run for this case."""
     job = case_service.request_verification(db, user, case_id)
     return Response.success(data=JobOut.model_validate(job))
+
+
+@router.get("/studies/{study_id}/messages")
+def list_messages(
+    study_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    messages = chat_service.list_messages(db, user, study_id)
+    return Response.success(data=[_message_out(m) for m in messages])
+
+
+@router.post("/studies/{study_id}/chat")
+def chat(
+    study_id: int,
+    data: ChatIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Ask the agent. Returns its reply, with a table built from the stored results it used.
+    A plain `def` route: FastAPI runs it in a worker thread, so the blocking LLM call doesn't
+    stall other requests."""
+    reply = chat_service.chat(db, user, study_id, data.message)
+    return Response.success(data=_message_out(reply))
+
+
+def _message_out(message) -> MessageOut:
+    out = MessageOut.model_validate(message)
+    out.report = chat_service.report_for(message)
+    return out
 
 
 def _case_out(case) -> CaseOut:
