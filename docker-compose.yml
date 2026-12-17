@@ -1,0 +1,38 @@
+# Local stack: docker compose up --build
+#   API      http://localhost:8000/docs
+#   Frontend runs outside Docker for hot reload: cd frontend && npm run dev
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: aero
+      POSTGRES_PASSWORD: aero          # local development only
+      POSTGRES_DB: aero_lab
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aero -d aero_lab"]
+      interval: 2s
+      retries: 15
+
+  api:
+    build: ./backend
+    environment: &backend-env
+      DATABASE_URL: postgresql+psycopg://aero:aero@db:5432/aero_lab
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env next to this file}
+      PREDICTOR: thin-airfoil
+    ports: ["8000:8000"]
+    volumes: [uploads:/app/uploads]
+    depends_on:
+      db: {condition: service_healthy}
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment: *backend-env
+    depends_on:
+      api: {condition: service_started}   # api applies the migrations
+
+volumes:
+  pgdata:
+  uploads:
