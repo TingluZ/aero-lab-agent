@@ -17,8 +17,11 @@ fixed error of CFD.
 ## Run it
 
 ```bash
-# Everything in Docker (PostgreSQL, API, worker)
-echo "JWT_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" > .env
+# One settings file for Docker and non-Docker runs: backend/.env
+cp backend/.env.example backend/.env
+# then set JWT_SECRET_KEY in it, e.g. python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+
+# Everything in Docker (PostgreSQL, API, worker), from the repo root
 docker compose up --build            # API docs at http://localhost:8000/docs
 
 # Front end (hot reload)
@@ -28,8 +31,7 @@ cd frontend && npm ci && npm run dev  # http://localhost:5173
 Without Docker, the backend falls back to SQLite:
 
 ```bash
-cd backend
-cp .env.example .env                  # then set JWT_SECRET_KEY
+cd backend                            # uses backend/.env from above
 uv sync
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
