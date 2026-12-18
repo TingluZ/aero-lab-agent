@@ -1,24 +1,57 @@
+/* Design tokens for the workstation. Dark, low-chroma surfaces so the field colours carry the
+   meaning; one accent (teal) for interaction, amber/red reserved for trust warnings. */
+:root {
+  --bg: #07090c;
+  --panel: #0d1015;
+  --panel-2: #12161c;
+  --panel-3: #181d25;
+  --line: #1f252e;
+  --line-2: #2a313c;
+  --text: #d8dde4;
+  --text-2: #9aa3ae;
+  --text-3: #636c78;
+  --accent: #3fd8c5;
+  --accent-dim: rgba(63, 216, 197, 0.14);
+  --ok: #4ade80;
+  --warn: #f5b544;
+  --bad: #f87171;
+  --upper: #5ab0ff;
+  --lower: #ff8a5c;
+  --radius: 6px;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --sans: Inter, 'SF Pro Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Element Plus (still used for forms and toasts) follows the same palette */
+  --el-color-primary: var(--accent);
+  --el-bg-color: var(--panel);
+  --el-bg-color-overlay: var(--panel-2);
+  --el-border-color: var(--line-2);
+  --el-fill-color-blank: var(--panel-2);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text-2);
+}
+
 * {
-    box-sizing: border-box;
+  box-sizing: border-box;
 }
 
 html,
 body,
 #app {
-    width: 100%;
-    min-height: 100%;
-    margin: 0;
-    padding: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
 }
 
 body {
-    font-family: "Microsoft YaHei", sans-serif;
-    font-size: 14px;
-    color: #303133;
-    background-color: #f5f7fa;
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
 }
 
-/* 清除标题默认边距 */
 h1,
 h2,
 h3,
@@ -26,28 +59,134 @@ h4,
 h5,
 h6,
 p {
-    margin: 0;
+  margin: 0;
 }
 
-/* 清除列表默认样式 */
-ul,
-ol {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-/* 链接 */
 a {
-    color: inherit;
-    text-decoration: none;
+  color: var(--accent);
+  text-decoration: none;
 }
 
-/* 图片 */
-img {
-    max-width: 100%;
+.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.el-tooltip__trigger {
-    outline: none !important;
+.eyebrow {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Buttons shared by the workstation panels */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover {
+  border-color: var(--text-3);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #04110f;
+  font-weight: 600;
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+.btn.ghost:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+/* Segmented toggle (field quantity, view mode) */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--panel);
+}
+.seg button {
+  height: 26px;
+  min-width: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg button:last-child {
+  border-right: 0;
+}
+.seg button.on {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+/* Range slider */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--line-2);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--bg);
+}
+input[type='range']::-moz-range-track {
+  height: 2px;
+  background: var(--line-2);
+}
+input[type='range']::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--bg);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
 }

@@ -63,13 +63,13 @@ the reply's text is checked against them (`docs/decisions/0007`). The model is t
 
 1. `naca.py` builds the airfoil with the same formulas AirfRANS used for its dataset.
 2. `morph.py` maps a real AirfRANS mesh onto it, keeping the boundary-layer spacing the model
-   was trained on (decision 0013). It does this for the 3 most similar of 20 template meshes.
-3. `gnn.py` runs the GraphSAGE model in NumPy (decision 0012); `forces.py` integrates pressure
+   was trained on (decision 0014). It does this for the 3 most similar of 20 template meshes.
+3. `gnn.py` runs the GraphSAGE model in NumPy (decision 0013); `forces.py` integrates pressure
    and wall friction into Cl and Cd; `fields.py` saves the fields for the viewer
    (`GET /api/cases/{id}/field`).
 4. `trust.py` gives the verdict: envelope and airfoil family (hard limits), then novelty against
    the training set, disagreement between the 3 template meshes, and physics checks
-   (decision 0014).
+   (decision 0015).
 
 ## Evals
 

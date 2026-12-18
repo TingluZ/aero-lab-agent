@@ -1,4 +1,4 @@
-# 13. Point clouds for new airfoils: morph a real AirfRANS mesh
+# 14. Point clouds for new airfoils: morph a real AirfRANS mesh
 
 Date: 2026-12-18 · Status: accepted (to be checked on the real templates)
 
@@ -19,7 +19,7 @@ airfoil.
 **Decision.** Option 2 (`app/surrogate/morph.py`). Shapes come from the same formulas AirfRANS
 used (`airfrans.naca_generator`, reproduced to 1e-15 in `naca.py`). Each request is run on the
 3 templates whose airfoils are closest in shape; the closest one gives the answer, the spread
-across the 3 feeds the trust gate (decision 0014).
+across the 3 feeds the trust gate (decision 0015).
 
 **Why.** The morphed cloud keeps the template's density pattern and boundary-layer spacing
 exactly, which is what the model is sensitive to. It is deterministic code, no LLM involved.

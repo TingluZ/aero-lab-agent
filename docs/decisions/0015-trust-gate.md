@@ -1,4 +1,4 @@
-# 14. Trust gate: hard limits, then three soft signals
+# 15. Trust gate: hard limits, then soft signals
 
 Date: 2026-12-18 · Status: accepted; thresholds provisional until Phase 3 calibration
 

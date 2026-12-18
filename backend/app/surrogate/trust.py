@@ -7,7 +7,7 @@ Each check returns {check, passed, value, threshold, detail}. The verdict:
   these cases are the ones sent to OpenFOAM.
 - "trusted": every check passed.
 
-The soft signals, cheapest first (see decision 0014 for how they did on real data):
+The soft signals, cheapest first (see decision 0015 for how they did on real data):
 - novelty: how far the request sits from the nearest training simulation, in a standardised
   space of [max camber, camber position, camber at 85% chord, thickness, angle, speed].
   Inside the envelope there are still holes (say, a thick, highly cambered airfoil at 14 deg),

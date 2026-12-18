@@ -1,4 +1,4 @@
-# 12. Run the GNN with NumPy and SciPy, not PyTorch
+# 13. Run the GNN with NumPy and SciPy, not PyTorch
 
 Date: 2026-12-18 · Status: accepted
 
