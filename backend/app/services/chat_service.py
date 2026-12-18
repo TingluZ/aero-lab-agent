@@ -7,7 +7,15 @@ user sees is always what the database holds.
 import time
 
 from pydantic_ai.exceptions import AgentRunError, ModelAPIError
-from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    RetryPromptPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.usage import UsageLimits
 from sqlalchemy.orm import Session
 
@@ -86,6 +94,7 @@ def chat(db: Session, user: User, study_id: int, text: str, model=None) -> Messa
                 "input_tokens": usage.input_tokens,
                 "output_tokens": usage.output_tokens,
                 "tool_calls": usage.tool_calls,
+                "steps": tool_steps(run.new_messages()),
                 "grounding": "passed",
             },
         )
@@ -106,6 +115,30 @@ def report_for(message: Message) -> dict | None:
     by_id = {c.id: c for c in message.study.cases}
     rows = [case_row(by_id[i]) for i in message.case_ids if i in by_id]
     return {"rows": rows, **compare(rows)} if rows else None
+
+
+def tool_steps(messages: list[ModelMessage]) -> list[dict]:
+    """The tool calls of one turn, in order, for the UI's step list: which tool, with which
+    arguments, and whether it succeeded. The structured-output tool (`final_result`) is the
+    reply itself, not a step, so it is left out."""
+    steps: dict[str, dict] = {}
+    for message in messages:
+        for part in message.parts:
+            if isinstance(message, ModelResponse) and isinstance(part, ToolCallPart):
+                if part.tool_name.startswith("final_result"):
+                    continue
+                steps[part.tool_call_id] = {
+                    "tool": part.tool_name,
+                    "args": part.args_as_dict(),
+                    "ok": None,  # None = no answer recorded (run stopped before it)
+                }
+            elif isinstance(message, ModelRequest) and getattr(part, "tool_call_id", None) in steps:
+                if isinstance(part, ToolReturnPart):
+                    steps[part.tool_call_id]["ok"] = True
+                elif isinstance(part, RetryPromptPart):
+                    steps[part.tool_call_id]["ok"] = False
+                    steps[part.tool_call_id]["error"] = part.model_response()[:300]
+    return list(steps.values())
 
 
 def _model_name(model) -> str:

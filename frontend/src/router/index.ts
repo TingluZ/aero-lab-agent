@@ -4,32 +4,28 @@ import { createRouter, createWebHistory } from 'vue-router'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', redirect: '/manager/home' },
+    { path: '/', redirect: '/studio' },
+    { path: '/studio', name: 'Studio', component: () => import('@/views/Studio.vue') },
     {
+      // account pages, kept from the tutorial scaffold
       path: '/manager',
       name: 'Layouts',
       component: () => import('@/layouts/Layouts.vue'),
       children: [
-        { path: 'home', name: 'Home', component: () => import('@/views/Home.vue') },
-        { path: 'studies', name: 'Studies', component: () => import('@/views/Studies.vue') },
         { path: 'profile', name: 'Profile', component: () => import('@/views/Profile.vue') },
         { path: 'password', name: 'Password', component: () => import('@/views/Password.vue') },
         { path: 'user', name: 'User', component: () => import('@/views/User.vue') }
       ]
     },
     { path: '/login', name: 'Login', component: () => import('@/views/Login.vue') },
-    { path: '/register', name: 'Register', component: () => import('@/views/Register.vue') }
+    { path: '/register', name: 'Register', component: () => import('@/views/Register.vue') },
+    { path: '/:pathMatch(.*)*', redirect: '/studio' }
   ]
 })
 
-//route guard
-router.beforeEach((to, from) => {
-  const token = getToken()
-  if (to.path === '/login' || to.path == '/register') {
-    return true
-  } else {
-    return token ? true : '/login'
-  }
+router.beforeEach((to) => {
+  if (to.path === '/login' || to.path === '/register') return true
+  return getToken() ? true : '/login'
 })
 
 export default router
