@@ -27,7 +27,7 @@
           }}<em :class="tone(delta(c, 'cd'), false)">{{ pct(delta(c, 'cd')) }}</em>
         </div>
         <div>
-          <span>L/D</span>{{ fmt(latest(c)?.l_over_d, 1)
+          <span>L/D</span>{{ fmt(coeff(latest(c), 'l_over_d'), 1)
           }}<em :class="tone(delta(c, 'l_over_d'), true)">{{ pct(delta(c, 'l_over_d')) }}</em>
         </div>
       </div>
@@ -54,7 +54,7 @@
 <script setup lang="ts">
 import TrustBadge from './TrustBadge.vue'
 import { nacaOutline, parseNaca4 } from '@/lib/naca'
-import { fmt, latest } from '@/lib/trust'
+import { coeff, fmt, latest } from '@/lib/trust'
 import type { Case } from '@/types/api'
 
 const props = defineProps<{ cases: Case[]; selectedId: number | null; baselineId: number | null }>()
@@ -73,8 +73,8 @@ type Key = 'cl' | 'cd' | 'l_over_d'
 function delta(c: Case, key: Key): number | null {
   const base = props.cases.find((b) => b.id === props.baselineId)
   if (!base || base.id === c.id) return null
-  const a = latest(c)?.[key]
-  const b = latest(base)?.[key]
+  const a = coeff(latest(c), key)
+  const b = coeff(latest(base), key)
   return a != null && b != null && b !== 0 ? (a - b) / Math.abs(b) : null
 }
 const pct = (d: number | null) => (d == null ? '' : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`)

@@ -1,7 +1,7 @@
 // One place that turns a case's trust block into what the UI shows. Phase 1 cases only have
 // in_envelope; Phase 2 adds the gate's verdict (trusted / doubtful / out_of_envelope).
 
-import type { Case, TrustReason } from '@/types/api'
+import type { Case, Result, TrustReason } from '@/types/api'
 
 export type BadgeTone = 'ok' | 'warn' | 'bad' | 'info'
 
@@ -37,3 +37,15 @@ export const fmt = (v: number | null | undefined, digits: number) =>
   v == null || !Number.isFinite(v) ? '–' : v.toFixed(digits)
 
 export const caseLabel = (c: Case) => `${c.airfoil} · α ${c.aoa_deg}° · ${c.u_inf} m/s`
+
+/** A coefficient as the UI shows it. L/D is left blank when Cd is not positive: a surrogate can
+ *  return Cd <= 0 (physically impossible, and the trust gate fails it), and a ratio over it
+ *  would print a large, meaningless number. */
+export function coeff(
+  r: Pick<Result, 'cl' | 'cd' | 'l_over_d'> | null | undefined,
+  key: 'cl' | 'cd' | 'l_over_d'
+): number | null {
+  if (!r) return null
+  if (key === 'l_over_d') return r.cd > 0 ? r.l_over_d : null
+  return r[key]
+}

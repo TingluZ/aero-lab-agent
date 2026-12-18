@@ -2,6 +2,14 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-18 · Workstation against the real GNN
+
+- Ran the Phase 2 backend (PREDICTOR=gnn, real artifacts) with the workstation: fields, surface
+  Cp and trust verdicts render as agreed; new checks (physics, baseline) show in badge tooltips.
+- L/D is blank when Cd <= 0 (`coeff()` in `src/lib/trust.ts`): the GNN can return a negative Cd,
+  and a ratio over it printed L/D -389. Changes against the baseline skip it too.
+- Checked: `npm run build` passes; screenshot against the live API.
+
 ## 2026-12-18 · Workstation frontend
 
 **Built**

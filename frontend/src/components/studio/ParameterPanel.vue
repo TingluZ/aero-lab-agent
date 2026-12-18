@@ -29,9 +29,7 @@
     </div>
     <div class="foot">
       <span class="code num">{{ code }}</span>
-      <span :class="['hint', { warn: outside }]">{{
-        outside ? 'Outside training range' : 'In training range'
-      }}</span>
+      <span :class="['hint', { warn: outside }]">{{ outside ? 'Outside training range' : '' }}</span>
       <button class="btn primary" :disabled="disabled || busy" @click="run">
         {{ busy ? 'Running…' : 'Run surrogate' }}
       </button>
@@ -124,6 +122,7 @@ const run = () => emit('run', { airfoil: code.value, aoa_deg: values.aoa, u_inf:
 }
 .code {
   font-size: 13px;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--text);
 }
