@@ -15,9 +15,13 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     UPLOAD_DIR: Path = BASE_DIR / "uploads"
-    # Which surrogate answers predictions: "thin-airfoil" (analytic placeholder) or,
-    # once airfrans-fno-gnn serving is merged, "gnn".
-    PREDICTOR: str = "thin-airfoil"
+    # Which surrogate answers predictions: "gnn" (the AirfRANS GraphSAGE model) or
+    # "thin-airfoil" (analytic baseline, needs no model files).
+    PREDICTOR: str = "gnn"
+    # The GNN's files (model.pt, normaliser.npz, cases/): scripts/fetch_gnn_artifacts.py.
+    GNN_ARTIFACT_DIR: Path = BASE_DIR / "artifacts" / "airfrans-gnn"
+    # Predicted fields, one .npz per result, read by GET /api/cases/{id}/field.
+    FIELDS_DIR: Path = BASE_DIR / "fields"
     # The agent's LLM, as "<provider>:<model>". Providers and their key names are listed in
     # app/llm.py; keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) go in backend/.env.
     AGENT_MODEL: str = "openai:gpt-6-luna"

@@ -46,3 +46,7 @@ backend/uploads/backend/uploads/
 
 # Personal Claude Code settings
 CLAUDE.local.md
+
+# GNN model files (scripts/fetch_gnn_artifacts.py) and predicted fields
+backend/artifacts/
+backend/fields/

@@ -17,6 +17,7 @@ dependencies = [
     "pydantic-ai-slim[anthropic,openai]>=2.82.0",
     "python-dotenv>=1.2.4",
     "logfire[fastapi]>=5.0",
+    "scipy>=1.18.1",
 ]
 
 [dependency-groups]

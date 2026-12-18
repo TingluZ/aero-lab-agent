@@ -2,6 +2,36 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-18 · Phase 2: GNN surrogate and trust gate
+
+**Built**
+- `naca.py`: NACA 4- and 5-digit (incl. reflex) with AirfRANS's own formulas; checked against
+  `airfrans.naca_generator` to 1e-15. `parse_naca` replaces `parse_naca4`.
+- `gnn.py`: the GraphSAGE forward pass in NumPy/SciPy and a torch-free, restricted reader for
+  `model.pt`. Matches PyTorch 2.10 + PyG 2.8.1 to 1e-7 (`tests/data/`). Decision 0012.
+- `morph.py`: point clouds for any airfoil by morphing AirfRANS template meshes. Decision 0013.
+- `forces.py`: Cl, Cd from surface pressure and a near-wall shear fit (split into pressure and
+  friction parts). `fields.py`: fields on a 400x200 grid, `GET /api/cases/{id}/field`.
+- `GnnPredictor` (now the default `PREDICTOR`), 3 template members per request, morphs cached.
+- `trust.py`: verdict trusted / doubtful / out_of_envelope from envelope, airfoil family,
+  novelty (calibrated on the 80 validation sims), template disagreement and physics checks.
+  Stored on `cases.trust`; signals in `results.meta`. Decision 0014. No schema change.
+- Agent: 5-digit airfoils, family range treated like the envelope (asks before predicting),
+  every case row carries `trust_verdict`, and the answer must say when a case isn't trusted.
+- Evals: 36 prompts (+ trust category; new `verdict` and `flags` checks).
+- `scripts/fetch_gnn_artifacts.py`; Compose mounts `backend/artifacts` and a `fields` volume.
+
+**Checked**: 113 tests pass, ruff clean. Synthetic 150k-point mesh: morph 1.7 s, k-NN graph
+0.6 s, GNN 0.2 s, grid 1.5 s (4 cores). So a new airfoil takes ~8 s (3 members), later angles
+of the same airfoil ~1-2 s.
+
+**Not yet checked**: the real model files (Hugging Face was blocked from the build machine):
+whether template outlines fit the real meshes, the normal sign, and Cl/Cd against the CFD truth
+stored with the 20 template cases.
+
+**Next**: run on the real artifacts; Phase 3 (OpenFOAM for doubtful cases) and calibrating the
+ensemble/physics thresholds against it.
+
 ## 2026-12-17 · Keep tests and images out of Logfire
 
 - New setting `LOGFIRE_SEND` (default true). `tests/conftest.py` sets it to false, so `pytest`
