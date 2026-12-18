@@ -1,0 +1,695 @@
+<!-- The workstation: studies and cases on the left, the flow field in the middle with the
+     parameter panel, charts and variant cards under it, the agent on the right. -->
+<template>
+  <div class="studio">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" class="logo">
+          <path d="M2 14c5-6 14-7 20-3-6-1-13 0-20 3z" />
+          <path d="M2 14c6 1 13 1 20-3" />
+        </svg>
+        <span>AERO<b>LAB</b></span>
+      </div>
+      <nav class="crumbs">
+        <span>{{ study?.name ?? 'No study' }}</span>
+        <template v-if="selected"
+          ><i>/</i><span class="num">{{ caseLabel(selected) }}</span></template
+        >
+      </nav>
+      <div class="right">
+        <span class="status"><i class="live" />API</span>
+        <el-dropdown trigger="click" @command="onUserCommand">
+          <button class="btn ghost user">{{ userInfo?.name ?? 'Account' }} ▾</button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="profile">Profile</el-dropdown-item>
+              <el-dropdown-item command="password">Change password</el-dropdown-item>
+              <el-dropdown-item v-if="userInfo?.role === 'admin'" command="user"
+                >Users</el-dropdown-item
+              >
+              <el-dropdown-item divided command="logout">Log out</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+    </header>
+
+    <CaseTree
+      class="left"
+      :studies="studies"
+      :study-id="studyId"
+      :cases="cases"
+      :case-id="caseId"
+      :baseline-id="baselineId"
+      :surrogate="surrogateName"
+      :agent-model="agentModel"
+      @select-study="selectStudy"
+      @select-case="selectCase"
+      @new-study="newStudy"
+    />
+
+    <main class="center">
+      <section class="viewport">
+        <FieldViewer
+          ref="viewer"
+          :field="field"
+          :quantity="quantity"
+          :range="range"
+          :colormap="quantityDef.diverging ? 'diverging' : 'sequential'"
+          :outline="outline"
+          :aoa-deg="selected?.aoa_deg ?? 0"
+          :mode="mode"
+          :streamlines="streamlines"
+          @probe="probe = $event"
+        />
+
+        <div class="overlay top-left">
+          <div v-if="selected" class="case-head">
+            <div class="case-title">{{ selected.airfoil }}</div>
+            <div class="case-sub num">
+              α {{ selected.aoa_deg }}° · {{ selected.u_inf }} m/s · Re
+              {{ (reynolds(selected.u_inf) / 1e6).toFixed(2) }}M
+            </div>
+            <div class="case-tags">
+              <TrustBadge :case="selected" />
+              <span class="src num">{{ latest(selected)?.source }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay toolbar">
+          <div class="seg" title="Field quantity">
+            <button
+              v-for="q in QUANTITIES"
+              :key="q.key"
+              :class="{ on: quantity === q.key }"
+              :disabled="!!field && !field.has(q.key)"
+              :title="q.help"
+              @click="quantity = q.key"
+            >
+              {{ q.label }}
+            </button>
+          </div>
+          <div class="seg">
+            <button :class="{ on: mode === '2d' }" @click="mode = '2d'">2D</button>
+            <button :class="{ on: mode === '3d' }" @click="mode = '3d'">3D</button>
+          </div>
+          <div class="seg">
+            <button
+              :class="{ on: streamlines }"
+              title="Streamlines"
+              @click="streamlines = !streamlines"
+            >
+              ≋
+            </button>
+            <button title="Reset view" @click="viewer?.resetView()">⟲</button>
+          </div>
+        </div>
+
+        <div v-if="selected && !field && !loadingField" class="overlay notice">
+          <div class="eyebrow">No flow field</div>
+          <p>
+            This case was predicted by <b>{{ latest(selected)?.source }}</b
+            >, which gives coefficients only. Fields come from the GNN surrogate.
+          </p>
+        </div>
+        <div v-if="!selected" class="overlay notice">
+          <div class="eyebrow">Empty viewport</div>
+          <p>
+            Pick a case on the left, ask the agent, or run the surrogate from the parameter panel.
+          </p>
+        </div>
+
+        <div v-if="field?.has(quantity)" class="overlay legend">
+          <div class="legend-head">
+            <span
+              >{{ quantityDef.label
+              }}<small v-if="quantityDef.unit"> [{{ quantityDef.unit }}]</small></span
+            >
+            <span v-if="probe" class="num probe">
+              x {{ probe.x.toFixed(3) }} · y {{ probe.y.toFixed(3) }} →
+              <b>{{ probe.value.toPrecision(4) }}</b>
+            </span>
+          </div>
+          <div
+            class="bar"
+            :style="{ background: cssGradient(quantityDef.diverging ? 'diverging' : 'sequential') }"
+          />
+          <div class="ticks num">
+            <span>{{ range[0].toPrecision(3) }}</span>
+            <span>{{ ((range[0] + range[1]) / 2).toPrecision(3) }}</span>
+            <span>{{ range[1].toPrecision(3) }}</span>
+          </div>
+        </div>
+
+        <div v-if="selected && latest(selected)" class="overlay coeff">
+          <div class="eyebrow">
+            {{ baseline && baseline.id !== selected.id ? 'vs base' : 'Coefficients' }}
+          </div>
+          <div v-for="k in coeffKeys" :key="k.key" class="coeff-row num">
+            <span class="k">{{ k.label }}</span>
+            <span class="v">{{ fmt(latest(selected)![k.key], k.digits) }}</span>
+            <span v-if="baselineDelta(k.key) != null" :class="['d', deltaTone(k.key)]">
+              {{ baselineDelta(k.key)! >= 0 ? '+' : '' }}{{ fmt(baselineDelta(k.key), k.digits) }}
+            </span>
+          </div>
+          <div v-if="baseline && baseline.id !== selected.id" class="base-name num">
+            base: {{ caseLabel(baseline) }}
+          </div>
+        </div>
+      </section>
+
+      <section class="dock">
+        <div class="panel params-panel">
+          <div class="panel-head"><span class="eyebrow">Parameters</span></div>
+          <ParameterPanel :source="selected" :disabled="!studyId" :busy="running" @run="runCase" />
+        </div>
+        <div class="panel charts">
+          <div class="panel-head">
+            <div class="tabs">
+              <button :class="{ on: chartTab === 'cp' }" @click="chartTab = 'cp'">
+                Surface Cp
+              </button>
+              <button :class="{ on: chartTab === 'lift' }" @click="chartTab = 'lift'">
+                Lift curve
+              </button>
+            </div>
+          </div>
+          <div class="chart-body">
+            <template v-if="chartTab === 'cp'">
+              <CpChart
+                v-if="fieldPayload"
+                :surface="fieldPayload.surface"
+                :baseline="baselineSurface"
+              />
+              <p v-else class="chart-empty">Surface Cp needs a flow field (GNN surrogate).</p>
+            </template>
+            <LiftCurve v-else :cases="cases" :selected-id="caseId" @select="selectCase" />
+          </div>
+        </div>
+      </section>
+
+      <section class="variants">
+        <VariantStrip
+          :cases="cases"
+          :selected-id="caseId"
+          :baseline-id="baselineId"
+          @select="selectCase"
+          @baseline="setBaseline"
+          @verify="verify"
+        />
+      </section>
+    </main>
+
+    <AgentPanel
+      class="right-rail"
+      :study-id="studyId"
+      :messages="messages"
+      :sending="sending"
+      :agent-model="agentModel"
+      @send="sendChat"
+      @new-chat="newStudy"
+      @select-case="selectCase"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef } from 'vue'
+import { ElMessage } from 'element-plus'
+import router from '@/router'
+import { logout } from '@/utils/auth'
+import { useUser } from '@/utils/user'
+import AgentPanel from '@/components/studio/AgentPanel.vue'
+import CaseTree from '@/components/studio/CaseTree.vue'
+import CpChart from '@/components/studio/CpChart.vue'
+import FieldViewer from '@/components/studio/FieldViewer.vue'
+import LiftCurve from '@/components/studio/LiftCurve.vue'
+import ParameterPanel from '@/components/studio/ParameterPanel.vue'
+import TrustBadge from '@/components/studio/TrustBadge.vue'
+import VariantStrip from '@/components/studio/VariantStrip.vue'
+import {
+  chatApi,
+  createCaseApi,
+  createStudyApi,
+  getFieldApi,
+  listCasesApi,
+  listMessagesApi,
+  listStudiesApi,
+  verifyCaseApi
+} from '@/api/studies'
+import { autoRange, FlowField, outlineFromSurface, QUANTITIES } from '@/lib/field'
+import { cssGradient } from '@/lib/colormap'
+import { nacaOutline, parseNaca4 } from '@/lib/naca'
+import { caseLabel, fmt, latest, reynolds } from '@/lib/trust'
+import type { Case, FieldPayload, Message, Study } from '@/types/api'
+
+const { userInfo } = useUser()
+
+const studies = ref<Study[]>([])
+const studyId = ref<number | null>(null)
+const cases = ref<Case[]>([])
+const caseId = ref<number | null>(null)
+const messages = ref<Message[]>([])
+const sending = ref(false)
+const running = ref(false)
+
+const fieldPayload = shallowRef<FieldPayload | null>(null)
+const field = shallowRef<FlowField | null>(null)
+const baselineSurface = shallowRef<FieldPayload['surface'] | null>(null)
+const loadingField = ref(false)
+const quantity = ref('cp')
+const mode = ref<'2d' | '3d'>('2d')
+const streamlines = ref(true)
+const probe = ref<{ x: number; y: number; value: number } | null>(null)
+const chartTab = ref<'cp' | 'lift'>('cp')
+const viewer = ref<InstanceType<typeof FieldViewer>>()
+
+const study = computed(() => studies.value.find((s) => s.id === studyId.value) ?? null)
+const selected = computed(() => cases.value.find((c) => c.id === caseId.value) ?? null)
+const quantityDef = computed(() => QUANTITIES.find((q) => q.key === quantity.value)!)
+const range = computed<[number, number]>(() =>
+  field.value?.has(quantity.value)
+    ? autoRange(field.value.scalar(quantity.value).values, quantityDef.value.diverging)
+    : [-1, 1]
+)
+const outline = computed<[number, number][]>(() => {
+  if (fieldPayload.value) return outlineFromSurface(fieldPayload.value.surface)
+  const g = selected.value && parseNaca4(selected.value.airfoil)
+  return g ? nacaOutline(g) : []
+})
+const agentModel = computed(
+  () => [...messages.value].reverse().find((m) => m.role === 'assistant' && m.model)?.model ?? null
+)
+const surrogateName = computed(() => (selected.value && latest(selected.value)?.source) || '–')
+
+// --- baseline: one per study, remembered in the browser ----------------------------------------
+const baselineKey = (id: number) => `aero-lab:baseline:${id}`
+const baselineId = ref<number | null>(null)
+const baseline = computed(() => cases.value.find((c) => c.id === baselineId.value) ?? null)
+function setBaseline(id: number) {
+  baselineId.value = id
+  if (studyId.value) localStorage.setItem(baselineKey(studyId.value), String(id))
+  loadBaselineSurface()
+}
+
+const coeffKeys = [
+  { key: 'cl', label: 'Cl', digits: 3, higherIsBetter: true },
+  { key: 'cd', label: 'Cd', digits: 4, higherIsBetter: false },
+  { key: 'l_over_d', label: 'L/D', digits: 1, higherIsBetter: true }
+] as const
+type CoeffKey = (typeof coeffKeys)[number]['key']
+function baselineDelta(key: CoeffKey): number | null {
+  const s = selected.value && latest(selected.value)
+  const b =
+    baseline.value && baseline.value.id !== selected.value?.id ? latest(baseline.value) : null
+  return s && b && s[key] != null && b[key] != null ? s[key]! - b[key]! : null
+}
+function deltaTone(key: CoeffKey) {
+  const d = baselineDelta(key)
+  const better = coeffKeys.find((k) => k.key === key)!.higherIsBetter
+  return d == null || d === 0 ? '' : d > 0 === better ? 'up' : 'down'
+}
+
+// --- loading -----------------------------------------------------------------------------------
+async function loadStudies() {
+  const res = await listStudiesApi()
+  if (res.code === 200) studies.value = res.data
+}
+
+async function selectStudy(id: number, keepCase = false) {
+  studyId.value = id
+  const [c, m] = await Promise.all([listCasesApi(id), listMessagesApi(id)])
+  if (c.code === 200) cases.value = c.data
+  if (m.code === 200) messages.value = m.data
+  const stored = Number(localStorage.getItem(baselineKey(id)))
+  baselineId.value = cases.value.some((x) => x.id === stored)
+    ? stored
+    : (cases.value[0]?.id ?? null)
+  const next =
+    keepCase && cases.value.some((x) => x.id === caseId.value)
+      ? caseId.value
+      : cases.value.at(-1)?.id
+  if (next != null) await selectCase(next)
+  else clearField()
+  loadBaselineSurface()
+}
+
+function clearField() {
+  caseId.value = null
+  fieldPayload.value = null
+  field.value = null
+}
+
+async function selectCase(id: number) {
+  caseId.value = id
+  probe.value = null
+  loadingField.value = true
+  const res = await getFieldApi(id)
+  loadingField.value = false
+  if (caseId.value !== id) return // a newer selection won
+  const c = cases.value.find((x) => x.id === id)
+  if (res?.code === 200 && c) {
+    fieldPayload.value = res.data
+    field.value = new FlowField(res.data, c.u_inf)
+  } else {
+    fieldPayload.value = null
+    field.value = null
+  }
+}
+
+async function loadBaselineSurface() {
+  baselineSurface.value = null
+  const id = baselineId.value
+  if (id == null || id === caseId.value) return
+  const res = await getFieldApi(id)
+  if (res?.code === 200 && baselineId.value === id) baselineSurface.value = res.data.surface
+}
+
+// --- actions -----------------------------------------------------------------------------------
+async function newStudy() {
+  const res = await createStudyApi({ name: 'New study' })
+  if (res.code !== 200) return
+  await loadStudies()
+  await selectStudy(res.data.id)
+}
+
+async function runCase(data: { airfoil: string; aoa_deg: number; u_inf: number }) {
+  if (!studyId.value) return
+  running.value = true
+  try {
+    const res = await createCaseApi(studyId.value, data)
+    if (res.code === 200) {
+      await selectStudy(studyId.value)
+      await selectCase(res.data.id)
+    }
+  } finally {
+    running.value = false
+  }
+}
+
+async function sendChat(text: string) {
+  if (!studyId.value) return
+  sending.value = true
+  messages.value.push({ id: `pending-${Date.now()}`, role: 'user', kind: 'text', content: text })
+  try {
+    await chatApi(studyId.value, text)
+  } finally {
+    sending.value = false
+    await loadStudies() // the agent may have renamed the study
+    await selectStudy(studyId.value)
+  }
+}
+
+async function verify(id: number) {
+  const res = await verifyCaseApi(id)
+  if (res.code === 200) {
+    ElMessage.success('OpenFOAM run queued')
+    if (studyId.value) await selectStudy(studyId.value, true)
+  }
+}
+
+function onUserCommand(cmd: string) {
+  if (cmd === 'logout') {
+    logout()
+    router.push('/login')
+  } else router.push(`/manager/${cmd}`)
+}
+
+onMounted(async () => {
+  await loadStudies()
+  if (studies.value.length) await selectStudy(studies.value.at(-1)!.id)
+})
+</script>
+
+<style scoped>
+.studio {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 370px;
+  grid-template-rows: 44px minmax(0, 1fr);
+  height: 100vh;
+  background: var(--bg);
+}
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: 0.16em;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.brand b {
+  color: var(--text);
+  font-weight: 700;
+}
+.logo {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+.crumbs {
+  display: flex;
+  gap: 8px;
+  color: var(--text-2);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.crumbs i {
+  color: var(--text-3);
+  font-style: normal;
+}
+.right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 6px var(--ok);
+}
+.user {
+  color: var(--text-2);
+}
+
+.center {
+  display: grid;
+  grid-template-rows: minmax(260px, 1fr) 236px 186px;
+  min-width: 0;
+  min-height: 0;
+}
+.center > * {
+  min-width: 0;
+}
+.viewport {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 40% 45%, #10151c 0%, var(--bg) 70%);
+}
+.overlay {
+  position: absolute;
+  z-index: 2;
+}
+.top-left {
+  top: 12px;
+  left: 14px;
+  pointer-events: none;
+}
+.case-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.case-sub {
+  color: var(--text-2);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.case-tags {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 6px;
+}
+.src {
+  font-size: 11px;
+  color: var(--text-3);
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+.toolbar {
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+}
+.toolbar .seg button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.notice {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  max-width: 420px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: rgba(13, 16, 21, 0.85);
+  color: var(--text-2);
+  line-height: 1.5;
+  backdrop-filter: blur(6px);
+}
+.legend {
+  left: 14px;
+  bottom: 14px;
+  width: 300px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(13, 16, 21, 0.8);
+  backdrop-filter: blur(6px);
+}
+.legend-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.legend-head small {
+  color: var(--text-3);
+}
+.probe {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.probe b {
+  color: var(--text);
+}
+.bar {
+  height: 8px;
+  border-radius: 2px;
+  margin: 6px 0 3px;
+}
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.coeff {
+  right: 14px;
+  bottom: 14px;
+  min-width: 200px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(13, 16, 21, 0.8);
+  backdrop-filter: blur(6px);
+}
+.coeff-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.coeff-row .k {
+  width: 30px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.coeff-row .d {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.d.up {
+  color: var(--ok);
+}
+.d.down {
+  color: var(--bad);
+}
+.base-name {
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.dock {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+  min-height: 0;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+}
+.params-panel {
+  border-right: 1px solid var(--line);
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs {
+  display: flex;
+  gap: 14px;
+  height: 100%;
+}
+.tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.tabs button.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.chart-body {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 6px 2px;
+}
+.chart-empty {
+  padding: 16px;
+  color: var(--text-3);
+}
+.variants {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  min-height: 0;
+}
+</style>

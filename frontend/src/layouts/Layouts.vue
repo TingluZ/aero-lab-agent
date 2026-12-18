@@ -1,51 +1,16 @@
+<!-- Frame for the account pages (profile, password, users). The workstation has its own. -->
 <template>
-  <div class="common-layout">
-    <el-container style="min-height: 100vh">
-      <el-header style="display: flex; border-bottom: 1px solid #eee; background-color: #fff">
-        <div
-          style="flex: 1; display: flex; align-items: center; font-size: 24px; font-weight: bold"
-        >
-          <img style="width: 40px" src="@/assets/imgs/logo.png" alt="" />
-          <div style="margin: 5px">Aero Lab</div>
-        </div>
-        <div style="display: flex; align-items: center">
-          <el-dropdown @command="handleCommand">
-            <div style="cursor: pointer">
-              <img :src="userInfo?.avatar" alt="" style="width: 30px; border-radius: 50%" />
-              <div style="margin-left: 3px">{{ userInfo?.name }}</div>
-            </div>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="profile">User Info</el-dropdown-item>
-                <el-dropdown-item command="password">Change password</el-dropdown-item>
-                <el-dropdown-item divided command="logout">Log out</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </div>
-      </el-header>
-      <el-container>
-        <el-aside width="220px">
-          <el-menu router style="height: 100%" :default-active="$route.path">
-            <el-menu-item index="/manager/home">
-              <el-icon><icon-menu /></el-icon>
-              <span>Home</span>
-            </el-menu-item>
-            <el-menu-item index="/manager/studies">
-              <el-icon><DataLine /></el-icon>
-              <span>Studies</span>
-            </el-menu-item>
-            <el-menu-item index="/manager/user" v-if="userInfo?.role === 'admin'">
-              <el-icon><User /></el-icon>
-              <span>User Management</span>
-            </el-menu-item>
-          </el-menu>
-        </el-aside>
-        <el-main>
-          <router-view />
-        </el-main>
-      </el-container>
-    </el-container>
+  <div class="frame">
+    <header>
+      <router-link to="/studio" class="back">← Workstation</router-link>
+      <nav>
+        <router-link to="/manager/profile">Profile</router-link>
+        <router-link to="/manager/password">Password</router-link>
+        <router-link v-if="userInfo?.role === 'admin'" to="/manager/user">Users</router-link>
+      </nav>
+      <button class="btn ghost" @click="signOut">Log out</button>
+    </header>
+    <main><router-view /></main>
   </div>
 </template>
 
@@ -53,18 +18,42 @@
 import router from '@/router'
 import { logout } from '@/utils/auth'
 import { useUser } from '@/utils/user'
-import { DataLine, Menu as IconMenu, User } from '@element-plus/icons-vue'
 
 const { userInfo } = useUser()
-
-const handleCommand = (command) => {
-  if (command === 'profile') {
-    router.push('/manager/profile')
-  } else if (command === 'logout') {
-    logout()
-    router.push('/login')
-  } else if (command === 'password') {
-    router.push('/manager/password')
-  }
+const signOut = () => {
+  logout()
+  router.push('/login')
 }
 </script>
+
+<style scoped>
+.frame {
+  min-height: 100vh;
+  background: var(--bg);
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+nav {
+  display: flex;
+  gap: 16px;
+  flex: 1;
+}
+nav a {
+  color: var(--text-2);
+}
+nav a.router-link-active {
+  color: var(--text);
+}
+main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 28px 20px;
+}
+</style>

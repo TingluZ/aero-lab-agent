@@ -55,10 +55,11 @@
 .login-box {
   width: 450px;
   border-radius: 8px;
-  box-shadow: 0 8px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   padding: 30px;
   text-align: center;
-  background-color: white;
+  background-color: var(--panel);
+  border: 1px solid var(--line-2);
 }
 </style>
 
@@ -96,7 +97,7 @@ const login = async () => {
     if (res.code === 200) {
       saveLoginData(res.data)
       ElMessage.success('Login successfully')
-      await router.push('/manager/home')
+      await router.push('/studio')
     }
   } finally {
     loadingValue.value = false

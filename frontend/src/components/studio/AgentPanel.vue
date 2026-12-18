@@ -1,0 +1,339 @@
+<!-- Right rail: the study agent. Each reply shows the tools it ran (from message.meta.steps) and a
+     table built by the backend from stored results, so every number here traces to a tool. -->
+<template>
+  <aside class="agent">
+    <div class="head">
+      <span class="eyebrow">Agent</span>
+      <button class="btn ghost" :disabled="!studyId" @click="emit('new-chat')">New chat</button>
+    </div>
+    <div ref="scroller" class="scroll">
+      <div v-if="!messages.length" class="intro">
+        <p>Ask for a prediction or a comparison. For example:</p>
+        <button v-for="s in suggestions" :key="s" class="suggest" @click="draft = s">
+          {{ s }}
+        </button>
+      </div>
+      <div v-for="m in messages" :key="m.id" :class="['msg', m.role, m.kind]">
+        <template v-if="m.role === 'user'">
+          <div class="user-text">{{ m.content }}</div>
+        </template>
+        <template v-else>
+          <ol v-if="m.meta?.steps?.length" class="steps">
+            <li v-for="(s, i) in m.meta.steps" :key="i" :class="{ failed: s.ok === false }">
+              <span class="tick">{{ s.ok === false ? '✗' : '✓' }}</span>
+              <span class="verb">{{ toolLabel(s.tool) }}</span>
+              <span class="args">{{ argSummary(s) }}</span>
+            </li>
+          </ol>
+          <div class="text">{{ m.content }}</div>
+          <table v-if="m.report?.rows?.length" class="rows num">
+            <thead>
+              <tr>
+                <th>Airfoil</th>
+                <th>α</th>
+                <th>Cl</th>
+                <th>Cd</th>
+                <th>L/D</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="r in m.report.rows"
+                :key="r.case_id"
+                :class="{ out: !r.in_envelope }"
+                @click="emit('select-case', r.case_id)"
+              >
+                <td>{{ r.airfoil.replace('NACA ', '') }}</td>
+                <td>{{ r.aoa_deg }}°</td>
+                <td>{{ fmt(r.cl, 3) }}</td>
+                <td>{{ fmt(r.cd, 4) }}</td>
+                <td>{{ fmt(r.l_over_d, 1) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="meta">
+            <span>{{ m.model }}</span>
+            <span v-if="m.meta?.latency_s">{{ m.meta.latency_s.toFixed(1) }} s</span>
+            <span
+              v-if="m.meta?.grounding"
+              class="grounded"
+              title="Every number in the reply was traced to a tool result"
+              >numbers checked</span
+            >
+          </div>
+        </template>
+      </div>
+      <div v-if="sending" class="msg assistant">
+        <div class="working"><i /><i /><i /> Working</div>
+      </div>
+    </div>
+    <div class="composer">
+      <textarea
+        v-model="draft"
+        rows="3"
+        :disabled="!studyId || sending"
+        :placeholder="studyId ? 'Ask the agent…  (Enter to send)' : 'Pick or create a study first'"
+        @keydown.enter.exact.prevent="send"
+      />
+      <div class="bar">
+        <span class="chip num">{{ agentModel || 'agent' }}</span>
+        <button
+          class="btn primary send"
+          :disabled="!draft.trim() || sending || !studyId"
+          @click="send"
+        >
+          ↑
+        </button>
+      </div>
+    </div>
+  </aside>
+</template>
+
+<script setup lang="ts">
+import { nextTick, ref, watch } from 'vue'
+import { fmt } from '@/lib/trust'
+import type { Message, ToolStep } from '@/types/api'
+
+const props = defineProps<{
+  studyId: number | null
+  messages: Message[]
+  sending: boolean
+  agentModel: string | null
+}>()
+const emit = defineEmits<{ send: [text: string]; 'new-chat': []; 'select-case': [id: number] }>()
+const draft = ref('')
+const scroller = ref<HTMLDivElement>()
+const suggestions = [
+  'NACA 2412 from 0 to 10 degrees in steps of 2 at 50 m/s',
+  'Compare NACA 2412 and 4412 at 4 degrees, Re 3 million',
+  'Which camber gives the best L/D at 6 degrees and 60 m/s?'
+]
+
+const LABELS: Record<string, string> = {
+  name_study: 'Named the study',
+  check_training_range: 'Checked the training range',
+  predict: 'Ran the surrogate',
+  list_cases: 'Listed the cases',
+  compare_cases: 'Compared cases'
+}
+const toolLabel = (tool: string) => LABELS[tool] ?? tool
+
+function argSummary(s: ToolStep): string {
+  const a = s.args as Record<string, unknown>
+  if (s.tool === 'predict') {
+    const angles = Array.isArray(a.aoa_deg) ? (a.aoa_deg as number[]) : [a.aoa_deg]
+    const span =
+      angles.length > 2
+        ? `${angles[0]}…${angles.at(-1)}° (${angles.length})`
+        : `${angles.join(', ')}°`
+    const flow = a.u_inf != null ? `${a.u_inf} m/s` : a.reynolds != null ? `Re ${a.reynolds}` : ''
+    return [a.airfoil, span, flow].filter(Boolean).join(' · ')
+  }
+  if (s.tool === 'name_study') return String(a.name ?? '')
+  if (s.tool === 'compare_cases' && Array.isArray(a.case_ids)) return `${a.case_ids.length} cases`
+  return ''
+}
+
+function send() {
+  const text = draft.value.trim()
+  if (!text || props.sending || !props.studyId) return
+  draft.value = ''
+  emit('send', text)
+}
+
+watch(
+  () => [props.messages.length, props.sending],
+  () => nextTick(() => scroller.value && (scroller.value.scrollTop = scroller.value.scrollHeight))
+)
+</script>
+
+<style scoped>
+.agent {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 6px 16px;
+}
+.scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+}
+.intro {
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+}
+.suggest {
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.suggest:hover {
+  border-color: var(--accent);
+}
+.msg {
+  margin-bottom: 18px;
+  line-height: 1.55;
+}
+.user-text {
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  background: var(--panel-3);
+  white-space: pre-wrap;
+}
+.text {
+  white-space: pre-wrap;
+}
+.assistant.question .text {
+  color: var(--warn);
+}
+.assistant.error .text {
+  color: var(--bad);
+}
+.steps {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+.steps li {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  color: var(--text-3);
+}
+.tick {
+  color: var(--accent);
+  font-size: 11px;
+}
+.failed .tick {
+  color: var(--bad);
+}
+.verb {
+  color: var(--text-2);
+}
+.args {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.rows {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.rows th {
+  text-align: right;
+  font-weight: 500;
+  color: var(--text-3);
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.rows td {
+  text-align: right;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.rows th:first-child,
+.rows td:first-child {
+  text-align: left;
+}
+.rows tbody tr {
+  cursor: pointer;
+}
+.rows tbody tr:hover {
+  background: var(--panel-3);
+}
+.rows tr.out td {
+  color: var(--warn);
+}
+.meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.grounded::before {
+  content: '◆ ';
+  color: var(--accent);
+}
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.working i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: blink 1.2s infinite;
+}
+.working i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.working i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.composer {
+  margin: 0 12px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.composer textarea {
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 10px 12px 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px 8px 12px;
+}
+.chip {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.send {
+  width: 30px;
+  justify-content: center;
+  padding: 0;
+  font-size: 15px;
+}
+</style>
