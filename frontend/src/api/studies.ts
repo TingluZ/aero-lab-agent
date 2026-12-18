@@ -1,0 +1,41 @@
+import type { AxiosRequestConfig } from 'axios'
+import request from '@/utils/request'
+import type { ApiResponse, Case, FieldPayload, Job, Message, Study } from '@/types/api'
+
+// The axios interceptor unwraps the HTTP response, so each call resolves to the JSON envelope.
+// `quiet`: the caller handles failure itself, so request.js shows no error toast.
+type Config = AxiosRequestConfig & { quiet?: boolean }
+const call = <T>(config: Config) => request(config) as unknown as Promise<ApiResponse<T>>
+
+export const listStudiesApi = () => call<Study[]>({ url: '/api/studies', method: 'get' })
+export const createStudyApi = (data: { name: string; description?: string }) =>
+  call<Study>({ url: '/api/studies', method: 'post', data })
+export const deleteStudyApi = (id: number) =>
+  call<null>({ url: `/api/studies/${id}`, method: 'delete' })
+export const listCasesApi = (studyId: number) =>
+  call<Case[]>({ url: `/api/studies/${studyId}/cases`, method: 'get' })
+export const createCaseApi = (
+  studyId: number,
+  data: { airfoil: string; aoa_deg: number; u_inf: number }
+) => call<Case>({ url: `/api/studies/${studyId}/cases`, method: 'post', data })
+export const verifyCaseApi = (caseId: number) =>
+  call<Job>({ url: `/api/cases/${caseId}/verify`, method: 'post' })
+export const listMessagesApi = (studyId: number) =>
+  call<Message[]>({ url: `/api/studies/${studyId}/messages`, method: 'get' })
+// The agent may call the LLM several times; allow longer than the default 30 s.
+export const chatApi = (studyId: number, message: string) =>
+  call<Message>({
+    url: `/api/studies/${studyId}/chat`,
+    method: 'post',
+    data: { message },
+    timeout: 120000
+  })
+// 404 (no field for this case, e.g. a thin-airfoil prediction) is a normal answer here, so the
+// global error toast is skipped and the caller gets null.
+export const getFieldApi = (caseId: number, source = 'gnn') =>
+  call<FieldPayload>({
+    url: `/api/cases/${caseId}/field`,
+    method: 'get',
+    params: { source },
+    quiet: true
+  }).catch(() => null)

@@ -53,6 +53,11 @@ def test_sweep_is_predicted_stored_and_reported(db, study):
         report["rows"][0]["cl"] / report["rows"][0]["cd"]
     )
     assert [m.role for m in study.messages] == ["user", "assistant"]
+    # each tool call is listed for the UI, without the structured-output tool
+    steps = reply_msg.meta["steps"]
+    assert [s["tool"] for s in steps] == ["name_study", "predict"]
+    assert steps[1]["args"]["aoa_deg"] == [0, 2, 4]
+    assert all(s["ok"] for s in steps)
 
 
 def test_repeated_case_is_reused_not_duplicated(db, study):

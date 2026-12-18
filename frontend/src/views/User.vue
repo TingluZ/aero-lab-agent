@@ -20,7 +20,7 @@
       </div>
 
       <el-table
-        :header-cell-style="{ backgroundColor: '#f5f7fa', color: '#333' }"
+        :header-cell-style="{ backgroundColor: 'var(--panel-2)', color: 'var(--text)' }"
         :data="tableData"
         style="width: 100%"
         v-loading="loading"

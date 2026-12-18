@@ -2,6 +2,26 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-18 · Workstation frontend
+
+**Built**
+- New dark workstation view (`frontend/src/views/Studio.vue`, components in
+  `src/components/studio/`): study/case tree, three.js field viewer (2D and 3D, Cp, |U|, Ux, Uy,
+  νt, streamlines, probe readout), parameter sliders with the training range shaded, surface Cp
+  and lift-curve charts, variant cards with change against a baseline, trust badges, and an
+  agent panel that lists each tool call. Decision 0012.
+- Frontend moved to TypeScript (`vue-tsc` in `npm run build`); API shapes in `src/types/api.ts`.
+  Tutorial Home/Studies pages removed; account pages kept with a dark frame.
+- Backend: each chat reply stores `meta.steps` (tool, args, ok) from the run's messages
+  (`chat_service.tool_steps`), shown as the agent's step list.
+- The field endpoint and trust verdicts come from the Phase 2 thread; until it merges, cases have
+  no field and the viewer says so.
+
+**Checked**: 84 backend tests pass, ruff clean; `npm run build` (type check + bundle) passes.
+Screenshots taken with mocked API responses (panel-method fixture fields), not a live backend.
+
+**Next**: try it against the Phase 2 GNN endpoint; code-split three.js/ECharts (bundle ~1.1 MB).
+
 ## 2026-12-17 · Keep tests and images out of Logfire
 
 - New setting `LOGFIRE_SEND` (default true). `tests/conftest.py` sets it to false, so `pytest`
