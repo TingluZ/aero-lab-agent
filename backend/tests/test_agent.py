@@ -113,13 +113,30 @@ def test_unsupported_airfoil_comes_back_as_an_error_to_the_model(db, study):
     run(
         db,
         study,
-        "NACA 23012 at 4 degrees",
+        "NACA 64-212 at 4 degrees",
         [
-            tool("predict", airfoil="NACA 23012", aoa_deg=[4], u_inf=50),
-            reply("question", lambda out: seen.update(out) or "Only 4-digit NACA codes. Another?"),
+            tool("predict", airfoil="NACA 64-212", aoa_deg=[4], u_inf=50),
+            reply("question", lambda out: seen.update(out) or "Only NACA 4/5-digit. Another?"),
         ],
     )
-    assert "4-digit" in seen["error"]
+    assert "4- and 5-digit" in seen["error"]
+    assert not study.cases
+
+
+def test_airfoil_outside_the_training_family_needs_confirmation(db, study):
+    seen = {}
+    run(
+        db,
+        study,
+        "NACA 0025 at 4 degrees, 50 m/s",
+        [
+            tool("predict", airfoil="NACA 0025", aoa_deg=[4], u_inf=50),
+            reply("question", lambda out: seen.update(out) or "That is thicker than trained. Go?"),
+        ],
+    )
+    assert seen["error"] == "outside_training_range"
+    assert any("XX = 25" in r for r in seen["reasons"])
+    assert not study.cases
 
 
 def test_comparison_differences_come_from_code(db, study):

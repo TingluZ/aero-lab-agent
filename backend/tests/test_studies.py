@@ -16,7 +16,10 @@ def test_create_case_stores_prediction(client, auth):
     )
     case = res.json()["data"]
     assert case["airfoil"] == "NACA 2412"  # normalised
-    assert case["trust"] == {"in_envelope": True, "reasons": []}
+    assert case["trust"]["in_envelope"] is True
+    assert case["trust"]["verdict"] == "trusted"
+    checks = {r["check"]: r["passed"] for r in case["trust"]["reasons"]}
+    assert checks == {"envelope": True, "geometry_family": True, "novelty": True}
     (result,) = case["results"]
     assert result["source"] == "thin-airfoil"
     assert result["cl"] > 0 and result["l_over_d"] == result["cl"] / result["cd"]

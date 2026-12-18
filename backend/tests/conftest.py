@@ -8,6 +8,10 @@ os.environ["JWT_SECRET_KEY"] = "test-secret-not-for-production-use-32b"
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp / 'test.db'}"
 os.environ["UPLOAD_DIR"] = str(_tmp / "uploads")
 os.environ["LOGFIRE_SEND"] = "false"  # never send test traces, even with backend/.logfire/
+# Most tests use the analytic baseline; GNN tests build synthetic artifacts (tests/test_gnn.py).
+os.environ["PREDICTOR"] = "thin-airfoil"
+os.environ["FIELDS_DIR"] = str(_tmp / "fields")
+os.environ["GNN_ARTIFACT_DIR"] = str(_tmp / "gnn-artifacts")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

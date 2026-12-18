@@ -24,8 +24,26 @@ def case_row(case: Case) -> dict:
         "cd": result.cd,
         "l_over_d": result.cl / result.cd if result.cd else None,
         "source": result.source,
-        "in_envelope": bool(case.trust.get("in_envelope", False)),
-        "trust_reasons": list(case.trust.get("reasons", [])),
+        **trust_summary(case.trust),
+    }
+
+
+def trust_summary(trust: dict) -> dict:
+    """The trust gate's verdict in the few fields the agent and the table need.
+
+    Rows stored before the gate existed only have in_envelope and string reasons."""
+    reasons = trust.get("reasons", [])
+    failed = [
+        r["detail"] if isinstance(r, dict) else str(r)
+        for r in reasons
+        if not (isinstance(r, dict) and r.get("passed"))
+    ]
+    in_envelope = bool(trust.get("in_envelope", False))
+    return {
+        "in_envelope": in_envelope,
+        "trust_verdict": trust.get("verdict", "trusted" if in_envelope else "out_of_envelope"),
+        "trust_score": trust.get("score"),
+        "trust_reasons": failed,
     }
 
 

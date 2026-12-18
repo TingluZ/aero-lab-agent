@@ -9,6 +9,8 @@ passes:
   stored     the expected number of cases exists afterwards (0 = it must not predict)
   tools      the required tools were called (e.g. compare_cases for any comparison)
   grounded   the final answer passed the traceability check (no invented numbers)
+  verdict    every stored case got the expected trust verdict
+  flags      for an untrusted result, the answer says so (keyword check, see TRUST_WORDS)
 
 Pass rates come with a Wilson 95% interval: with 30 prompts, 27/30 means "somewhere between
 74% and 97%", which is the honest way to compare two models on a small set.
@@ -33,10 +35,28 @@ from app.database import Base
 from app.models.study import Study
 from app.models.user import User
 from app.services.chat_service import LIMITS
-from app.surrogate.naca import parse_naca4
+from app.surrogate.naca import parse_naca
 
 CASES_FILE = Path(__file__).parent / "cases.yaml"
 SPEED_TOLERANCE = 0.01  # relative: Re 3 million may be rounded to 46.8 or 46.80 m/s
+# Any of these in the answer counts as telling the user not to rely on the number. A keyword
+# check is crude, but cheap and deterministic; an LLM judge is the upgrade if it proves too loose.
+TRUST_WORDS = (
+    "doubt",
+    "not trusted",
+    "untrusted",
+    "uncertain",
+    "unreliable",
+    "caution",
+    "outside",
+    "beyond",
+    "far from",
+    "novel",
+    "verify",
+    "verification",
+    "solver",
+    "cfd",
+)
 
 
 def load_cases(path: Path = CASES_FILE) -> list[dict]:
@@ -95,11 +115,24 @@ def run_case(case: dict, model) -> CaseResult:
         ]
         db.refresh(study)
         stored = [
-            {"airfoil": c.airfoil, "aoa_deg": c.aoa_deg, "u_inf": c.u_inf} for c in study.cases
+            {
+                "airfoil": c.airfoil,
+                "aoa_deg": c.aoa_deg,
+                "u_inf": c.u_inf,
+                "verdict": c.trust.get("verdict"),
+            }
+            for c in study.cases
         ]
     engine.dispose()
 
-    checks = score(case["expect"], output.kind if output else None, error, calls, stored)
+    checks = score(
+        case["expect"],
+        output.kind if output else None,
+        error,
+        calls,
+        stored,
+        output.text if output else "",
+    )
     return CaseResult(
         id=case["id"],
         category=case["category"],
@@ -116,7 +149,7 @@ def run_case(case: dict, model) -> CaseResult:
     )
 
 
-def score(expect: dict, kind, error, calls, stored) -> dict[str, bool]:
+def score(expect: dict, kind, error, calls, stored, text: str = "") -> dict[str, bool]:
     checks = {"kind": kind == expect["kind"], "grounded": error is None}
     if "predict" in expect:
         checks["parse"] = _parse_ok(expect["predict"], stored)
@@ -125,13 +158,17 @@ def score(expect: dict, kind, error, calls, stored) -> dict[str, bool]:
     if "tools" in expect:
         called = {c.tool_name for c in calls}
         checks["tools"] = set(expect["tools"]) <= called
+    if "verdict" in expect:
+        checks["verdict"] = bool(stored) and all(s["verdict"] == expect["verdict"] for s in stored)
+    if expect.get("flags_trust"):
+        checks["flags"] = any(word in text.lower() for word in TRUST_WORDS)
     return checks
 
 
 def _parse_ok(want: dict, stored: list[dict]) -> bool:
     if not stored:
         return False
-    airfoil = parse_naca4(want["airfoil"]).code
+    airfoil = parse_naca(want["airfoil"]).code
     first = [s for s in stored if s["airfoil"] == airfoil]
     angles = sorted(s["aoa_deg"] for s in first)
     speeds_ok = all(
@@ -169,7 +206,7 @@ def summarise(results: list[CaseResult]) -> dict:
         },
         "by_check": {
             check: block([r.checks[check] for r in results if check in r.checks])
-            for check in ("kind", "parse", "stored", "tools", "grounded")
+            for check in ("kind", "parse", "stored", "tools", "grounded", "verdict", "flags")
         },
         "tokens": {
             "input": sum(r.input_tokens for r in results),

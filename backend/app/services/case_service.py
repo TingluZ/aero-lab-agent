@@ -12,22 +12,25 @@ from app.models.case import Case, Job, Result
 from app.models.user import User
 from app.schemas.case import CaseCreate
 from app.services.study_service import get_owned_study
-from app.surrogate import CaseInput, check_envelope, get_predictor
+from app.surrogate import CaseInput, evaluate_trust, get_predictor, parse_naca
+from app.surrogate import fields as field_store
 
 
 def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Case:
+    """Predict, then run the trust gate on the prediction. The verdict goes on the case
+    (case.trust), the gate's raw inputs with the result (result.meta["signals"])."""
     study = get_owned_study(db, user, study_id)
-    envelope = check_envelope(data.aoa_deg, data.u_inf)
     prediction = get_predictor(settings.PREDICTOR).predict(
         CaseInput(airfoil=data.airfoil, aoa_deg=data.aoa_deg, u_inf=data.u_inf)
     )
+    trust = evaluate_trust(parse_naca(data.airfoil), data.aoa_deg, data.u_inf, prediction.signals)
     case = Case(
         study_id=study.id,
         airfoil=data.airfoil,
         aoa_deg=data.aoa_deg,
         u_inf=data.u_inf,
         status="predicted",
-        trust=envelope.to_dict(),
+        trust=trust,
     )
     case.results.append(
         Result(
@@ -35,7 +38,7 @@ def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Cas
             cl=prediction.cl,
             cd=prediction.cd,
             fields_path=prediction.fields_path,
-            meta=prediction.meta,
+            meta={**prediction.meta, "signals": prediction.signals},
         )
     )
     db.add(case)
@@ -49,6 +52,15 @@ def get_owned_case(db: Session, user: User, case_id: int) -> Case:
     if not case or case.study.owner_id != user.id:
         raise BusinessException(message="Case not found.", code=404)
     return case
+
+
+def get_field(db: Session, user: User, case_id: int, source: str) -> dict:
+    case = get_owned_case(db, user, case_id)
+    result = next((r for r in reversed(case.results) if r.source == source), None)
+    path = settings.FIELDS_DIR / result.fields_path if result and result.fields_path else None
+    if path is None or not path.exists():
+        raise BusinessException(message=f"No {source} fields for this case.", code=404)
+    return field_store.to_payload(path, source)
 
 
 def request_verification(db: Session, user: User, case_id: int) -> Job:

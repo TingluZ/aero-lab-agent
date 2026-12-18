@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.surrogate.naca import parse_naca4
+from app.surrogate.naca import parse_naca
 
 
 class CaseCreate(BaseModel):
@@ -13,7 +13,7 @@ class CaseCreate(BaseModel):
     @field_validator("airfoil")
     @classmethod
     def normalise_airfoil(cls, value: str) -> str:
-        return parse_naca4(value).code  # raises ValueError -> 422 for unsupported shapes
+        return parse_naca(value).code  # raises ValueError -> 422 for unsupported shapes
 
 
 class ResultOut(BaseModel):

@@ -18,7 +18,16 @@ def oracle(case: dict):
     steps, n_cases = [], 0
     if "predict" in expect:
         p = expect["predict"]
-        steps.append(tool("predict", airfoil=p["airfoil"], aoa_deg=p["aoa_deg"], u_inf=p["u_inf"]))
+        confirm = expect.get("verdict") == "out_of_envelope"  # the prompt said "anyway"
+        steps.append(
+            tool(
+                "predict",
+                airfoil=p["airfoil"],
+                aoa_deg=p["aoa_deg"],
+                u_inf=p["u_inf"],
+                confirm_out_of_range=confirm,
+            )
+        )
         n_cases = len(p["aoa_deg"])
     elif expect.get("cases_stored"):
         # comparisons: two airfoils at the same conditions (ids 1..n in a fresh database)
@@ -29,7 +38,10 @@ def oracle(case: dict):
         n_cases = 2 * len(angles)
     if "compare_cases" in expect.get("tools", []):
         steps.append(tool("compare_cases", case_ids=list(range(1, n_cases + 1))))
-    steps.append(reply(expect["kind"], "Done." if expect["kind"] == "answer" else "Which one?"))
+    text = "Done." if expect["kind"] == "answer" else "Which one?"
+    if expect.get("flags_trust"):
+        text = "Done, but this result is doubtful: a solver check is recommended."
+    steps.append(reply(expect["kind"], text))
     return scripted_model(steps)
 
 
@@ -61,6 +73,15 @@ def test_invented_number_fails_grounding():
     )
     result = run_case(case, model)
     assert result.checks == {"kind": False, "grounded": False, "parse": True}
+
+
+def test_answer_that_hides_a_doubtful_verdict_fails():
+    case = next(c for c in CASES if c["id"] == "trust-novel-shape")
+    model = scripted_model(
+        [tool("predict", airfoil="NACA 6420", aoa_deg=[14], u_inf=35), reply("answer", "Done.")]
+    )
+    result = run_case(case, model)
+    assert result.checks["verdict"] and not result.checks["flags"] and not result.passed
 
 
 def test_wilson_interval():

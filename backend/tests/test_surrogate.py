@@ -3,23 +3,31 @@ import math
 import pytest
 
 from app.surrogate.envelope import U_MAX, U_MIN, check_envelope
-from app.surrogate.naca import parse_naca4
+from app.surrogate.naca import parse_naca
 from app.surrogate.predictor import CaseInput, ThinAirfoilPredictor, get_predictor
 
 
 @pytest.mark.parametrize(
-    "code, expected",
-    [("NACA 2412", (0.02, 0.4, 0.12)), ("naca0012", (0.0, 0.0, 0.12)), ("4412", (0.04, 0.4, 0.12))],
+    "code, family, params, name",
+    [
+        ("NACA 2412", "4", (2, 4, 12), "NACA 2412"),
+        ("naca0012", "4", (0, 0, 12), "NACA 0012"),
+        ("4412", "4", (4, 4, 12), "NACA 4412"),
+        ("NACA 23012", "5", (2, 3, 0, 12), "NACA 23012"),
+        ("naca-23112", "5", (2, 3, 1, 12), "NACA 23112"),
+    ],
 )
-def test_parse_naca4(code, expected):
-    foil = parse_naca4(code)
-    assert (foil.m, foil.p, foil.t) == pytest.approx(expected)
+def test_parse_naca(code, family, params, name):
+    foil = parse_naca(code)
+    assert foil.family == family and foil.params == params and foil.code == name
 
 
-@pytest.mark.parametrize("code", ["NACA 23012", "NACA 2400", "NACA 2012", "S1223", ""])
-def test_parse_naca4_rejects(code):
+@pytest.mark.parametrize(
+    "code", ["NACA 2400", "NACA 2012", "NACA 23212", "NACA 20012", "S1223", "", "NACA 123456"]
+)
+def test_parse_naca_rejects(code):
     with pytest.raises(ValueError):
-        parse_naca4(code)
+        parse_naca(code)
 
 
 def test_symmetric_airfoil_lift_slope_is_two_pi():
@@ -30,7 +38,7 @@ def test_symmetric_airfoil_lift_slope_is_two_pi():
 def test_naca2412_zero_lift_angle_matches_textbook():
     # Thin-airfoil theory gives about -2.08 deg for NACA 2412
     # (Anderson, Fundamentals of Aerodynamics)
-    alpha0 = math.degrees(ThinAirfoilPredictor.zero_lift_angle(parse_naca4("NACA 2412")))
+    alpha0 = math.degrees(ThinAirfoilPredictor.zero_lift_angle(parse_naca("NACA 2412")))
     assert alpha0 == pytest.approx(-2.08, abs=0.02)
 
 

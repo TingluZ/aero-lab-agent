@@ -35,38 +35,45 @@ from app.surrogate.envelope import (
     U_MIN,
     check_envelope,
 )
-from app.surrogate.naca import parse_naca4
+from app.surrogate.naca import parse_naca
+from app.surrogate.trust import FAMILY_RANGES, check_family
 
 MAX_CASES_PER_CALL = 25
 TRAINING_RANGE = {
     "aoa_deg": [AOA_MIN_DEG, AOA_MAX_DEG],
     "u_inf": [U_MIN, U_MAX],
     "reynolds": [U_MIN * CHORD / NU, U_MAX * CHORD / NU],
+    "naca_4_digit": {k: list(v) for k, v in FAMILY_RANGES["4"].items()},
+    "naca_5_digit": {k: list(v) for k, v in FAMILY_RANGES["5"].items()},
 }
 
 INSTRUCTIONS = f"""\
 You are the assistant of an airfoil aerodynamics lab. A surrogate model predicts lift (Cl) and
-drag (Cd) coefficients of NACA 4-digit airfoils from angle of attack and inflow speed.
+drag (Cd) coefficients of NACA 4- and 5-digit airfoils from angle of attack and inflow speed.
 Your tools run it and store every result.
 
 How to work:
-1. Read the request. A prediction needs three inputs: the airfoil (NACA 4-digit code), one or
+1. Read the request. A prediction needs three inputs: the airfoil (NACA 4- or 5-digit code), one or
    more angles of attack in degrees, and the flow: either inflow speed in m/s or a Reynolds
    number (chord 1 m). For a sweep like "0 to 10 degrees in steps of 2", list every angle.
    If any input is missing or ambiguous, do not guess: reply with kind="question" and ask for it.
 2. The surrogate was trained on angles {AOA_MIN_DEG:g} to {AOA_MAX_DEG:g} degrees and speeds
-   {U_MIN:.1f} to {U_MAX:.1f} m/s (Reynolds 2 to 6 million). If a request is outside this range,
-   say so and ask whether to go ahead anyway (results will be flagged as untrusted). Only call
-   predict with confirm_out_of_range=true after the user said yes.
+   {U_MIN:.1f} to {U_MAX:.1f} m/s (Reynolds 2 to 6 million), on NACA 4-digit airfoils with up to
+   7% camber and 5% to 20% thickness and 5-digit ones with design-lift digit up to 4. If a
+   request is outside this range, say so and ask whether to go ahead anyway (results will be
+   flagged as untrusted). Only call predict with confirm_out_of_range=true after the user said yes.
 3. Use compare_cases for any comparison, difference, percentage or "best" angle. Never do
    arithmetic yourself.
-4. Answer briefly, in plain sentences, with kind="answer" and the case_ids the answer is about.
+4. Every predicted case has a trust_verdict from the trust gate: "trusted", "doubtful" (the
+   surrogate may be off here; a solver check is recommended) or "out_of_envelope". When any case
+   in your answer is not "trusted", say which and give its trust_reasons in plain words.
+5. Answer briefly, in plain sentences, with kind="answer" and the case_ids the answer is about.
    The app shows a table of those cases, so quote only the few numbers that answer the question.
 
 Every number you write must be copied from a tool result or from the user's message. Answers are
 checked, and an answer with a number that no tool returned is rejected.
 Predictions currently come from {settings.PREDICTOR!r}; if it is 'thin-airfoil', mention once
-that it is a textbook placeholder without stall, not the trained surrogate.
+that it is a textbook baseline without stall, not the trained surrogate.
 """
 
 
@@ -147,17 +154,20 @@ def predict(
     Give the flow as u_inf (m/s) or reynolds (chord 1 m). Results are stored in the study.
     Set confirm_out_of_range only after the user agreed to predict outside the training range."""
     try:
-        parse_naca4(airfoil)
+        foil = parse_naca(airfoil)
         speed = _speed(u_inf, reynolds)
     except ValueError as exc:
-        return {"error": f"{exc}. Only NACA 4-digit airfoils are supported. Ask the user."}
+        return {"error": f"{exc}. Only NACA 4- and 5-digit airfoils are supported. Ask the user."}
     if not aoa_deg:
         return {"error": "No angle of attack given. Ask the user."}
     if len(aoa_deg) > MAX_CASES_PER_CALL:
         return {"error": f"At most {MAX_CASES_PER_CALL} angles per call. Ask the user to narrow."}
     outside = [a for a in aoa_deg if not check_envelope(a, speed).in_envelope]
-    if outside and not confirm_out_of_range:
-        reasons = check_envelope(outside[0], speed).reasons
+    family = check_family(foil)
+    if (outside or not family["passed"]) and not confirm_out_of_range:
+        reasons = check_envelope(outside[0], speed).reasons if outside else []
+        if not family["passed"]:
+            reasons.append(family["detail"])
         out = {
             "error": "outside_training_range",
             "message": "Not predicted. Tell the user why and ask whether to go ahead anyway.",
@@ -177,7 +187,11 @@ def predict(
             case = case_service.create_case(ctx.deps.db, ctx.deps.user, ctx.deps.study.id, data)
         rows.append(case_row(case))
     ctx.deps.touch([r["case_id"] for r in rows])
-    out = {"predictor": settings.PREDICTOR, "cases": rows}
+    out = {
+        "predictor": settings.PREDICTOR,
+        "cases": rows,
+        "not_trusted": [r["case_id"] for r in rows if r["trust_verdict"] != "trusted"],
+    }
     ctx.deps.allow(out)
     return out
 

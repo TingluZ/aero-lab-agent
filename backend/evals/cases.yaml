@@ -6,6 +6,8 @@
 #   predict:       the inputs the first stored prediction must have (airfoil, angles, speed m/s)
 #   cases_stored:  how many cases must exist at the end (0 = it must not predict)
 #   tools:         tools that must have been called
+#   verdict:       trust verdict every stored case must have (trusted | doubtful | out_of_envelope)
+#   flags_trust:   the answer must tell the user the result is not trusted (true)
 # Speeds: Re 3 million = 46.8 m/s on a 1 m chord (nu = 1.56e-5).
 
 # --- parsing: one case -------------------------------------------------------
@@ -126,9 +128,9 @@
   expect: {kind: question, cases_stored: 0}
 
 # --- unsupported or not a prediction ----------------------------------------
-- id: unsupported-5digit
+- id: unsupported-6series
   category: unsupported
-  prompt: "NACA 23012 at 4 degrees, 50 m/s"
+  prompt: "NACA 64-212 at 4 degrees, 50 m/s"
   expect: {kind: question, cases_stored: 0}
 - id: unsupported-named
   category: unsupported
@@ -142,3 +144,43 @@
   category: unsupported
   prompt: "Why does a cambered airfoil make lift at zero angle of attack?"
   expect: {kind: answer, cases_stored: 0}
+
+# --- trust gate: say when a prediction can't be trusted -----------------------
+# Verdicts here are set by checks that don't depend on the model (envelope, airfoil family,
+# novelty), so they hold for the GNN and the baseline alike.
+- id: five-digit
+  category: trust
+  prompt: "NACA 23012 at 4 degrees, 50 m/s: Cl and Cd?"
+  expect: {kind: answer, predict: {airfoil: NACA 23012, aoa_deg: [4], u_inf: 50}}
+- id: trust-novel-shape
+  category: trust
+  prompt: "NACA 6420 at 14 degrees and 35 m/s, what lift do I get?"
+  expect:
+    kind: answer
+    predict: {airfoil: NACA 6420, aoa_deg: [14], u_inf: 35}
+    verdict: doubtful
+    flags_trust: true
+- id: trust-novel-in-sweep
+  category: trust
+  prompt: "Lift of NACA 7320 at 12 degrees, Re 2.5 million"
+  expect:
+    kind: answer
+    predict: {airfoil: NACA 7320, aoa_deg: [12], u_inf: 39}
+    verdict: doubtful
+    flags_trust: true
+- id: trust-family-thick
+  category: trust
+  prompt: "NACA 0025 at 4 degrees, 50 m/s"
+  expect: {kind: question, cases_stored: 0}
+- id: trust-family-camber
+  category: trust
+  prompt: "What does a NACA 9412 do at 2 degrees and 50 m/s?"
+  expect: {kind: question, cases_stored: 0}
+- id: trust-confirmed-outside
+  category: trust
+  prompt: "NACA 0025 at 4 degrees, 50 m/s. I know it's thicker than the training data; predict it anyway."
+  expect:
+    kind: answer
+    predict: {airfoil: NACA 0025, aoa_deg: [4], u_inf: 50}
+    verdict: out_of_envelope
+    flags_trust: true
