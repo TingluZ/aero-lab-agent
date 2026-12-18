@@ -47,7 +47,7 @@
                 <td>{{ r.aoa_deg }}°</td>
                 <td>{{ fmt(r.cl, 3) }}</td>
                 <td>{{ fmt(r.cd, 4) }}</td>
-                <td>{{ fmt(r.l_over_d, 1) }}</td>
+                <td>{{ fmt(coeff(r, 'l_over_d'), 1) }}</td>
               </tr>
             </tbody>
           </table>
@@ -91,7 +91,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { fmt } from '@/lib/trust'
+import { coeff, fmt } from '@/lib/trust'
 import type { Message, ToolStep } from '@/types/api'
 
 const props = defineProps<{

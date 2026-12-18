@@ -148,7 +148,7 @@
           </div>
           <div v-for="k in coeffKeys" :key="k.key" class="coeff-row num">
             <span class="k">{{ k.label }}</span>
-            <span class="v">{{ fmt(latest(selected)![k.key], k.digits) }}</span>
+            <span class="v">{{ fmt(coeff(latest(selected), k.key), k.digits) }}</span>
             <span v-if="baselineDelta(k.key) != null" :class="['d', deltaTone(k.key)]">
               {{ baselineDelta(k.key)! >= 0 ? '+' : '' }}{{ fmt(baselineDelta(k.key), k.digits) }}
             </span>
@@ -241,7 +241,7 @@ import {
 import { autoRange, FlowField, outlineFromSurface, QUANTITIES } from '@/lib/field'
 import { cssGradient } from '@/lib/colormap'
 import { nacaOutline, parseNaca4 } from '@/lib/naca'
-import { caseLabel, fmt, latest, reynolds } from '@/lib/trust'
+import { caseLabel, coeff, fmt, latest, reynolds } from '@/lib/trust'
 import type { Case, FieldPayload, Message, Study } from '@/types/api'
 
 const { userInfo } = useUser()
@@ -300,10 +300,12 @@ const coeffKeys = [
 ] as const
 type CoeffKey = (typeof coeffKeys)[number]['key']
 function baselineDelta(key: CoeffKey): number | null {
-  const s = selected.value && latest(selected.value)
-  const b =
-    baseline.value && baseline.value.id !== selected.value?.id ? latest(baseline.value) : null
-  return s && b && s[key] != null && b[key] != null ? s[key]! - b[key]! : null
+  const s = coeff(selected.value && latest(selected.value), key)
+  const b = coeff(
+    baseline.value && baseline.value.id !== selected.value?.id ? latest(baseline.value) : null,
+    key
+  )
+  return s != null && b != null ? s - b : null
 }
 function deltaTone(key: CoeffKey) {
   const d = baselineDelta(key)
