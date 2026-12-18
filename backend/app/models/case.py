@@ -18,7 +18,9 @@ class Case(Base):
     aoa_deg: Mapped[float] = mapped_column(Float, nullable=False)
     u_inf: Mapped[float] = mapped_column(Float, nullable=False)  # inflow speed, m/s
     status: Mapped[str] = mapped_column(String(20), default="predicted")
-    # Envelope and, later, novelty / ensemble checks: {"in_envelope": bool, "reasons": [...]}
+    # Trust gate output (app/surrogate/trust.py): {"verdict": "trusted" | "doubtful" |
+    # "out_of_envelope", "score": 0..1 | None, "in_envelope": bool, "reasons": [check, ...]}.
+    # Rows from before the gate have only in_envelope and string reasons.
     trust: Mapped[dict] = mapped_column(JSON, default=dict)
 
     study: Mapped["Study"] = relationship(back_populates="cases")  # noqa: F821

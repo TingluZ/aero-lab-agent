@@ -6,3 +6,5 @@ uploads
 *.db
 .env
 .logfire
+artifacts
+fields

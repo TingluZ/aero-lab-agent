@@ -2,6 +2,42 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-18 · Phase 2: GNN surrogate and trust gate
+
+**Built**
+- `naca.py`: NACA 4- and 5-digit (incl. reflex) with AirfRANS's own formulas; checked against
+  `airfrans.naca_generator` to 1e-15. `parse_naca` replaces `parse_naca4`.
+- `gnn.py`: the GraphSAGE forward pass in NumPy/SciPy and a torch-free, restricted reader for
+  `model.pt`. Matches PyTorch 2.10 + PyG 2.8.1 to 1e-7 (`tests/data/`). Decision 0013.
+- `morph.py`: point clouds for any airfoil by morphing AirfRANS template meshes. Decision 0014.
+- `forces.py`: Cl, Cd from surface pressure and a near-wall shear fit (split into pressure and
+  friction parts). `fields.py`: fields on a 400x200 grid, `GET /api/cases/{id}/field`.
+- `GnnPredictor` (now the default `PREDICTOR`), 3 template members per request, morphs cached.
+- `trust.py`: verdict trusted / doubtful / out_of_envelope from envelope, airfoil family,
+  novelty (calibrated on the 80 validation sims), template disagreement and physics checks.
+  Stored on `cases.trust`; signals in `results.meta`. Decision 0015. No schema change.
+- Agent: 5-digit airfoils, family range treated like the envelope (asks before predicting),
+  every case row carries `trust_verdict`, and the answer must say when a case isn't trusted.
+- Evals: 36 prompts (+ trust category; new `verdict` and `flags` checks).
+- `scripts/fetch_gnn_artifacts.py`; Compose mounts `backend/artifacts` and a `fields` volume.
+
+**Checked**: 121 tests pass, ruff clean. Synthetic 150k-point mesh: morph 1.7 s, k-NN graph
+0.6 s, GNN 0.2 s, grid 1.5 s (4 cores). So a new airfoil takes ~8 s (3 members), later angles
+of the same airfoil ~1-2 s.
+
+**Checked on the real model** (`scripts/validate_gnn.py`, docs/validation/2026-12-18-gnn-vs-cfd.md):
+- Outlines rebuilt from names fit 17 of 20 meshes to ~7e-8 chord; 3 with camber position near
+  0 are off by ~1e-4 (names round to 3 decimals), so `template_fits` skips them.
+- Normals: inward, as AirfRANS documents. Morph onto the same airfoil reproduces the GNN's
+  answer on the original mesh. CFD Cl/Cd integrated from the stored solutions are physical.
+- The GNN's own forces are poor: mean |Cl error| 0.25 vs 0.06 for thin-airfoil theory, and Cd
+  often negative. Gate changes: physics limits from the model's 95th percentiles, Cd <= 0
+  fails, new "baseline" check against thin-airfoil Cl. Template disagreement is ~0.001 in Cl.
+- Real timing (180k points, 4 cores): ~6-8 s for a new airfoil, 0.7 s for another angle.
+
+**Next**: decide with T how to get usable forces out of the surrogate (retrain with a
+surface-weighted loss and a Cl/Cd metric, or report baseline numbers meanwhile); Phase 3.
+
 ## 2026-12-18 · Workstation frontend
 
 **Built**

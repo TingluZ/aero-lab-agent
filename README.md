@@ -3,11 +3,12 @@
 An engineering agent for airfoil aerodynamics that answers with a fast neural surrogate when it
 can be trusted, and sends the case to a CFD solver when it can't.
 
-> Status: **phase 1**. A chat agent (Pydantic AI, OpenAI or Claude) that turns a request into
-> surrogate predictions, asks back when inputs are missing or outside the training range, and
-> answers with numbers that are checked against stored results. Predictions still come from a
-> thin-airfoil-theory placeholder until the GNN surrogate from
-> [airfrans-fno-gnn](https://github.com/TingluZ/airfrans-fno-gnn) is plugged in.
+> Status: **phase 2**. A chat agent (Pydantic AI, OpenAI or Claude) turns a request into
+> predictions from the GraphSAGE surrogate of
+> [airfrans-fno-gnn](https://github.com/TingluZ/airfrans-fno-gnn), run on any NACA 4- or 5-digit
+> airfoil. A trust gate marks each case trusted, doubtful or out of envelope, with reasons; the
+> agent says so, and numbers in its answers are checked against stored results. Next (phase 3):
+> doubtful cases go to OpenFOAM.
 
 ## Why
 
@@ -22,6 +23,10 @@ fixed error of CFD.
 # One settings file for Docker and non-Docker runs: backend/.env
 cp backend/.env.example backend/.env
 # then in backend/.env set JWT_SECRET_KEY (openssl rand -hex 32) and OPENAI_API_KEY
+
+# The GNN's model files (public Hugging Face repo, ~50 MB) -> backend/artifacts/airfrans-gnn
+cd backend && uv run python scripts/fetch_gnn_artifacts.py && cd ..
+# (or set PREDICTOR=thin-airfoil in backend/.env to run with the analytic baseline only)
 
 # Everything in Docker (PostgreSQL, API, worker), from the repo root
 docker compose up --build            # API docs at http://localhost:8000/docs
@@ -54,9 +59,21 @@ The reply's table and the Cl-vs-alpha plot are built from stored results, and ev
 the reply's text is checked against them (`docs/decisions/0007`). The model is the
 `AGENT_MODEL` setting, e.g. `openai:gpt-6-luna` or `anthropic:claude-sonnet-5-5`.
 
+## How a prediction is made
+
+1. `naca.py` builds the airfoil with the same formulas AirfRANS used for its dataset.
+2. `morph.py` maps a real AirfRANS mesh onto it, keeping the boundary-layer spacing the model
+   was trained on (decision 0014). It does this for the 3 most similar of 20 template meshes.
+3. `gnn.py` runs the GraphSAGE model in NumPy (decision 0013); `forces.py` integrates pressure
+   and wall friction into Cl and Cd; `fields.py` saves the fields for the viewer
+   (`GET /api/cases/{id}/field`).
+4. `trust.py` gives the verdict: envelope and airfoil family (hard limits), then novelty against
+   the training set, disagreement between the 3 template meshes, and physics checks
+   (decision 0015).
+
 ## Evals
 
-30 prompts that check parsing, asking back, comparisons and grounding
+36 prompts that check parsing, asking back, comparisons, grounding and trust verdicts
 (`backend/evals/cases.yaml`, `docs/decisions/0008`). CI runs them with a scripted model; run them
 against real models with your keys:
 
@@ -71,7 +88,7 @@ uv run python -m evals.run -m openai:gpt-6-luna -m anthropic:claude-sonnet-5-5
 | --- | --- |
 | `backend/app/api/` | Routes: auth, users, files, studies and cases |
 | `backend/app/models/` | Tables: users, studies, cases, results, jobs, messages |
-| `backend/app/surrogate/` | `Predictor` interface, NACA parser, training-envelope check |
+| `backend/app/surrogate/` | `Predictor` interface, NACA geometry, mesh morph, GNN, forces, trust gate |
 | `backend/app/agent/` | Agent, tools, grounding check, code-built report |
 | `backend/app/llm.py` | `AGENT_MODEL` → model; the only place that knows providers |
 | `backend/evals/` | Agent eval prompts, harness and runner |

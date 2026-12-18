@@ -71,6 +71,21 @@ def get_case(case_id: int, user: User = Depends(get_current_user), db: Session =
     return Response.success(data=_case_out(case_service.get_owned_case(db, user, case_id)))
 
 
+@router.get("/cases/{case_id}/field")
+def get_case_field(
+    case_id: int,
+    source: str = "gnn",
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Predicted fields on a regular grid around the airfoil, plus the surface Cp.
+
+    Each quantity (ux, uy, p, nut) is base64 little-endian float32, ny * nx values row-major
+    from the bottom row (y0) up, NaN inside the airfoil. 404 when that source has no fields
+    (the analytic baseline has none; CFD fields arrive in Phase 3)."""
+    return Response.success(data=case_service.get_field(db, user, case_id, source))
+
+
 @router.post("/cases/{case_id}/verify")
 def verify_case(
     case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)

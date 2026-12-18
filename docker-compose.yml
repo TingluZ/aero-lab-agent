@@ -23,7 +23,12 @@ services:
     environment: &backend-env
       DATABASE_URL: postgresql+psycopg://aero:aero@db:5432/aero_lab
     ports: ["8000:8000"]
-    volumes: [uploads:/app/uploads]
+    # GNN model files are fetched on the host (backend/scripts/fetch_gnn_artifacts.py) and
+    # mounted read-only rather than baked into the image; predicted fields persist in a volume.
+    volumes: &backend-volumes
+      - uploads:/app/uploads
+      - fields:/app/fields
+      - ./backend/artifacts:/app/artifacts:ro
     depends_on:
       db: {condition: service_healthy}
 
@@ -32,9 +37,11 @@ services:
     command: ["python", "-m", "app.worker"]
     env_file: *backend-env-file
     environment: *backend-env
+    volumes: *backend-volumes
     depends_on:
       api: {condition: service_started}   # api applies the migrations
 
 volumes:
   pgdata:
   uploads:
+  fields:
