@@ -32,7 +32,7 @@ from app.surrogate.gnn import (
     load_template,
     node_features,
 )
-from app.surrogate.morph import Outline, PointCloud, morph, template_foil
+from app.surrogate.morph import Outline, PointCloud, morph, template_fits, template_foil
 from app.surrogate.naca import NacaAirfoil, parse_naca
 
 
@@ -147,6 +147,7 @@ class GnnPredictor:
                     )
                 model = load_model(self.root)
                 templates = [load_template(self.root, e) for e in load_manifest(self.root)]
+                templates = [t for t in templates if template_fits(t)]
                 version = "fixture" if (self.root / "FIXTURE").exists() else model.run_name
                 self._loaded[self.root] = (model, templates, version)
             return self._loaded[self.root]
@@ -222,14 +223,15 @@ class GnnPredictor:
             {
                 "template_id": t.id,
                 "template_airfoil": p.cloud.meta["template_airfoil"],
-                "cl": k.cl,
-                "cd": k.cd,
+                "cl": float(k.cl),
+                "cd": float(k.cd),
             }
             for t, p, _, k in outputs
         ]
+        theory = ThinAirfoilPredictor().predict(case)
         return Prediction(
-            cl=coeffs.cl,
-            cd=coeffs.cd,
+            cl=float(coeffs.cl),
+            cd=float(coeffs.cd),
             source=self.name,
             fields_path=fields_path,
             meta={
@@ -245,6 +247,9 @@ class GnnPredictor:
                 "cl_members": [m["cl"] for m in members],
                 "wall_slip": wall_slip,
                 "freestream_error": freestream,
+                "cd": float(coeffs.cd),
+                "cl": float(coeffs.cl),
+                "cl_theory": float(theory.cl),
             },
         )
 

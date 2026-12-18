@@ -18,6 +18,7 @@ from app.surrogate.devfixture import make_dev_artifacts
 from app.surrogate.forces import integrate
 from app.surrogate.gnn import (
     GnnModel,
+    TemplateCase,
     knn_mean_adjacency,
     load_manifest,
     load_template,
@@ -190,7 +191,7 @@ def test_field_endpoint(gnn, client):
     assert case["results"][0]["source"] == "gnn"
     assert case["trust"]["verdict"] in ("trusted", "doubtful")
     checks = [r["check"] for r in case["trust"]["reasons"]]
-    assert checks == ["envelope", "geometry_family", "novelty", "ensemble", "physics"]
+    assert checks == ["envelope", "geometry_family", "novelty", "ensemble", "physics", "baseline"]
 
     res = client.get(f"/api/cases/{case['id']}/field?source=gnn", headers=auth).json()
     assert res["code"] == 200
@@ -219,3 +220,60 @@ def test_field_for_a_baseline_case_is_404(client, auth):
     ).json()["data"]
     res = client.get(f"/api/cases/{case['id']}/field", headers=auth).json()
     assert res["code"] == 404
+
+
+# --- trust gate ---------------------------------------------------------------------------------
+GOOD = {
+    "cl_members": [0.5, 0.5, 0.5],
+    "wall_slip": 0.1,
+    "freestream_error": 0.1,
+    "cd": 0.01,
+    "cl": 0.5,
+    "cl_theory": 0.52,
+}
+
+
+def _verdict(signals, code="NACA 2412", aoa=4.0, u=50.0):
+    from app.surrogate.trust import evaluate
+
+    out = evaluate(parse_naca(code), aoa, u, signals)
+    return out["verdict"], {r["check"]: r["passed"] for r in out["reasons"]}
+
+
+def test_all_signals_good_is_trusted():
+    verdict, checks = _verdict(GOOD)
+    assert verdict == "trusted" and all(checks.values())
+
+
+@pytest.mark.parametrize(
+    "change, failing",
+    [
+        ({"cl_members": [0.5, 0.7, 0.5]}, "ensemble"),
+        ({"wall_slip": 0.3}, "physics"),
+        ({"cd": -0.01}, "physics"),
+        ({"cl": 0.2}, "baseline"),
+    ],
+)
+def test_one_bad_signal_makes_it_doubtful(change, failing):
+    verdict, checks = _verdict({**GOOD, **change})
+    assert verdict == "doubtful" and not checks[failing]
+
+
+def test_baseline_check_is_skipped_near_stall():
+    _, checks = _verdict({**GOOD, "cl": 0.2}, aoa=13.0)
+    assert "baseline" not in checks
+
+
+def test_hard_limits_beat_soft_signals():
+    verdict, _ = _verdict(GOOD, code="NACA 0025")
+    assert verdict == "out_of_envelope"
+    verdict, _ = _verdict(GOOD, aoa=20.0)
+    assert verdict == "out_of_envelope"
+
+
+def test_templates_whose_outline_does_not_fit_are_skipped(templates):
+    from app.surrogate.morph import template_fits
+
+    assert template_fits(templates[0])
+    shifted = TemplateCase(**{**templates[0].__dict__, "pos": templates[0].pos + [0.0, 1e-4]})
+    assert not template_fits(shifted)

@@ -7,7 +7,7 @@ Each check returns {check, passed, value, threshold, detail}. The verdict:
   these cases are the ones sent to OpenFOAM.
 - "trusted": every check passed.
 
-The soft signals, cheapest first:
+The soft signals, cheapest first (see decision 0014 for how they did on real data):
 - novelty: how far the request sits from the nearest training simulation, in a standardised
   space of [max camber, camber position, camber at 85% chord, thickness, angle, speed].
   Inside the envelope there are still holes (say, a thick, highly cambered airfoil at 14 deg),
@@ -18,9 +18,12 @@ The soft signals, cheapest first:
   spread in Cl means the answer depends on discretisation, not physics. (A seed ensemble would
   also capture weight uncertainty; it needs 2 more trained seeds.) The threshold is provisional
   until Phase 3 can calibrate it against solver runs.
-- physics: two things any correct field satisfies: no slip at the wall (|u| ~ 0 on the
-  surface) and undisturbed inflow far upstream (|u| ~ U). Large violations mean the prediction
-  is not a plausible flow, whatever the coefficients say.
+- physics: things any correct answer satisfies: no slip at the wall (|u| ~ 0 on the surface),
+  undisturbed inflow far upstream (|u| ~ U), and positive drag. Large violations mean the
+  prediction is not a plausible flow, whatever the coefficients say.
+
+- baseline: below 10 deg, thin-airfoil theory is a good reference for Cl (mean error 0.06 on
+  the AirfRANS test cases). A surrogate that disagrees with it by more than 0.15 is suspect.
 
 score: 1 - (worst soft value / its threshold) / 2, clipped to [0, 1]. 0.5 is the boundary:
 above it every soft check passed. It ranks cases; it is not a probability.
@@ -45,9 +48,16 @@ FAMILY_RANGES = {
     "5": {"L": (0.0, 4.0), "P": (3.0, 8.0), "Q": (0.0, 1.0), "XX": (5.0, 20.0)},
 }
 ENSEMBLE_CL_SPREAD = 0.1  # provisional: max - min Cl across the template members
-WALL_SLIP = 0.1  # mean |u| / U on the surface
-FREESTREAM = 0.05  # mean | |u| / U - 1 | upstream of x = -1.5 chords
+# Physics limits: 95th percentile of the GNN's own values on the 20 exported test simulations
+# (run on their original meshes). The model never gets the wall speed to 0 (median 0.12 U) or
+# the upstream speed to U (median 13% off), so these flag "worse than usual for this model".
+WALL_SLIP = 0.17  # mean |u| / U on the surface
+FREESTREAM = 0.20  # mean | |u| / U - 1 | upstream of x = -1.5 chords
 NOVELTY_PERCENTILE = 95
+# Baseline agreement: in attached flow thin-airfoil theory is within 0.12 of CFD Cl on the 20
+# exported test simulations (mean 0.06), so a surrogate further than this from it is suspect.
+BASELINE_CL_GAP = 0.15
+BASELINE_MAX_AOA = 10.0  # degrees; nearer stall the theory itself is no reference
 
 
 def _check(name, passed, value=None, threshold=None, detail=""):
@@ -139,21 +149,33 @@ def check_ensemble(cl_members: list[float]) -> dict:
     )
 
 
-def check_physics(wall_slip: float, freestream_error: float) -> dict:
+def check_physics(wall_slip: float, freestream_error: float, cd: float | None = None) -> dict:
     worst = max(wall_slip / WALL_SLIP, freestream_error / FREESTREAM)
-    return _check(
-        "physics",
-        worst <= 1.0,
-        worst,
-        1.0,
+    detail = (
         f"wall velocity {wall_slip:.3f} U (limit {WALL_SLIP:g}), upstream speed off by "
-        f"{freestream_error:.3f} U (limit {FREESTREAM:g}); value = worst of the two / its limit",
+        f"{freestream_error:.3f} U (limit {FREESTREAM:g}); value = worst of the two / its limit"
+    )
+    if cd is not None and cd <= 0:
+        worst = max(worst, 2.0)
+        detail = f"drag coefficient {cd:.4f} is not positive, which is impossible; " + detail
+    return _check("physics", worst <= 1.0, worst, 1.0, detail)
+
+
+def check_baseline(cl: float, cl_theory: float) -> dict:
+    gap = abs(cl - cl_theory)
+    return _check(
+        "baseline",
+        gap <= BASELINE_CL_GAP,
+        gap,
+        BASELINE_CL_GAP,
+        f"Cl differs from thin-airfoil theory ({cl_theory:.3f}) by {gap:.3f}; in attached flow "
+        f"the theory is within {BASELINE_CL_GAP:g} of CFD on the AirfRANS test cases",
     )
 
 
 def evaluate(foil: NacaAirfoil, aoa_deg: float, u_inf: float, signals: dict | None) -> dict:
     """Run every check that applies. `signals` come from the predictor: {"cl_members": [...],
-    "wall_slip": float, "freestream_error": float}; the analytic baseline has none."""
+    "wall_slip", "freestream_error", "cd", "cl", "cl_theory"}; the analytic baseline has none."""
     signals = signals or {}
     envelope = check_envelope(aoa_deg, u_inf)
     checks = [
@@ -170,7 +192,11 @@ def evaluate(foil: NacaAirfoil, aoa_deg: float, u_inf: float, signals: dict | No
     if len(signals.get("cl_members", [])) >= 2:
         soft.append(check_ensemble(signals["cl_members"]))
     if "wall_slip" in signals:
-        soft.append(check_physics(signals["wall_slip"], signals["freestream_error"]))
+        soft.append(
+            check_physics(signals["wall_slip"], signals["freestream_error"], signals.get("cd"))
+        )
+    if "cl" in signals and "cl_theory" in signals and abs(aoa_deg) <= BASELINE_MAX_AOA:
+        soft.append(check_baseline(signals["cl"], signals["cl_theory"]))
     checks += soft
 
     if not hard_ok:

@@ -21,16 +21,22 @@ Newest first. One entry per working session: what changed, how it was checked, w
 - Evals: 36 prompts (+ trust category; new `verdict` and `flags` checks).
 - `scripts/fetch_gnn_artifacts.py`; Compose mounts `backend/artifacts` and a `fields` volume.
 
-**Checked**: 113 tests pass, ruff clean. Synthetic 150k-point mesh: morph 1.7 s, k-NN graph
+**Checked**: 121 tests pass, ruff clean. Synthetic 150k-point mesh: morph 1.7 s, k-NN graph
 0.6 s, GNN 0.2 s, grid 1.5 s (4 cores). So a new airfoil takes ~8 s (3 members), later angles
 of the same airfoil ~1-2 s.
 
-**Not yet checked**: the real model files (Hugging Face was blocked from the build machine):
-whether template outlines fit the real meshes, the normal sign, and Cl/Cd against the CFD truth
-stored with the 20 template cases.
+**Checked on the real model** (`scripts/validate_gnn.py`, docs/validation/2026-12-18-gnn-vs-cfd.md):
+- Outlines rebuilt from names fit 17 of 20 meshes to ~7e-8 chord; 3 with camber position near
+  0 are off by ~1e-4 (names round to 3 decimals), so `template_fits` skips them.
+- Normals: inward, as AirfRANS documents. Morph onto the same airfoil reproduces the GNN's
+  answer on the original mesh. CFD Cl/Cd integrated from the stored solutions are physical.
+- The GNN's own forces are poor: mean |Cl error| 0.25 vs 0.06 for thin-airfoil theory, and Cd
+  often negative. Gate changes: physics limits from the model's 95th percentiles, Cd <= 0
+  fails, new "baseline" check against thin-airfoil Cl. Template disagreement is ~0.001 in Cl.
+- Real timing (180k points, 4 cores): ~6-8 s for a new airfoil, 0.7 s for another angle.
 
-**Next**: run on the real artifacts; Phase 3 (OpenFOAM for doubtful cases) and calibrating the
-ensemble/physics thresholds against it.
+**Next**: decide with T how to get usable forces out of the surrogate (retrain with a
+surface-weighted loss and a Cl/Cd metric, or report baseline numbers meanwhile); Phase 3.
 
 ## 2026-12-17 · Keep tests and images out of Logfire
 

@@ -115,6 +115,18 @@ def template_foil(template: TemplateCase) -> NacaAirfoil:
     return from_airfrans_name(template.name)[0]
 
 
+def template_fits(template: TemplateCase, tolerance: float = 1e-6) -> bool:
+    """Does the outline rebuilt from the template's name match its mesh surface?
+
+    Simulation names round the NACA parameters to 3 decimals. For most airfoils that moves the
+    outline by ~1e-7 chord, but where the camber position is near 0 (NACA 1014, 4008, 2018 in
+    the exported set) it moves it by ~1e-4: more than the first boundary-layer cells, so a morph
+    would push those points into the airfoil. Such templates are skipped."""
+    outline = Outline(template_foil(template))
+    _, _, d, _ = outline.foot(template.pos[template.surface])
+    return bool(d.max() < tolerance)
+
+
 def morph(template: TemplateCase, target: NacaAirfoil) -> PointCloud:
     src = Outline(template_foil(template))
     dst = Outline(target)
