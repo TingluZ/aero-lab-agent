@@ -173,6 +173,13 @@
               <button :class="{ on: chartTab === 'lift' }" @click="chartTab = 'lift'">
                 Lift curve
               </button>
+              <button
+                :class="{ on: chartTab === 'cfd' }"
+                title="Residuals and Cl/Cd of this case's OpenFOAM run"
+                @click="chartTab = 'cfd'"
+              >
+                CFD run<i v-if="selected && activeJob(selected)" class="live-dot" />
+              </button>
             </div>
           </div>
           <div class="chart-body">
@@ -181,9 +188,14 @@
                 v-if="fieldPayload"
                 :surface="fieldPayload.surface"
                 :baseline="baselineSurface"
+                :surface-label="
+                  selected ? `${selected.airfoil} · ${fieldPayload.source}` : undefined
+                "
+                :baseline-label="baseline ? `base: ${baseline.airfoil}` : undefined"
               />
               <p v-else class="chart-empty">Surface Cp needs a flow field (GNN surrogate).</p>
             </template>
+            <ConvergenceChart v-else-if="chartTab === 'cfd'" :conv="convergence" />
             <LiftCurve v-else :cases="cases" :selected-id="caseId" @select="selectCase" />
           </div>
         </div>
@@ -215,13 +227,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { logout } from '@/utils/auth'
 import { useUser } from '@/utils/user'
 import AgentPanel from '@/components/studio/AgentPanel.vue'
 import CaseTree from '@/components/studio/CaseTree.vue'
+import ConvergenceChart from '@/components/studio/ConvergenceChart.vue'
 import CpChart from '@/components/studio/CpChart.vue'
 import FieldViewer from '@/components/studio/FieldViewer.vue'
 import LiftCurve from '@/components/studio/LiftCurve.vue'
@@ -232,6 +246,7 @@ import {
   chatApi,
   createCaseApi,
   createStudyApi,
+  getConvergenceApi,
   getFieldApi,
   listCasesApi,
   listMessagesApi,
@@ -242,9 +257,10 @@ import { autoRange, FlowField, outlineFromSurface, QUANTITIES } from '@/lib/fiel
 import { cssGradient } from '@/lib/colormap'
 import { nacaOutline, parseNaca4 } from '@/lib/naca'
 import { caseLabel, coeff, fmt, latest, reynolds } from '@/lib/trust'
-import type { Case, FieldPayload, Message, Study } from '@/types/api'
+import type { Case, Convergence, FieldPayload, Job, Message, Study } from '@/types/api'
 
 const { userInfo } = useUser()
+const route = useRoute()
 
 const studies = ref<Study[]>([])
 const studyId = ref<number | null>(null)
@@ -262,7 +278,8 @@ const quantity = ref('cp')
 const mode = ref<'2d' | '3d'>('2d')
 const streamlines = ref(true)
 const probe = ref<{ x: number; y: number; value: number } | null>(null)
-const chartTab = ref<'cp' | 'lift'>('cp')
+const chartTab = ref<'cp' | 'lift' | 'cfd'>('cp')
+const convergence = shallowRef<Convergence | null>(null)
 const viewer = ref<InstanceType<typeof FieldViewer>>()
 
 const study = computed(() => studies.value.find((s) => s.id === studyId.value) ?? null)
@@ -319,7 +336,8 @@ async function loadStudies() {
   if (res.code === 200) studies.value = res.data
 }
 
-async function selectStudy(id: number, keepCase = false) {
+// `preferCase`: select this case if the study has it (a refresh, a queued run), else the newest.
+async function selectStudy(id: number, preferCase: number | null = null) {
   studyId.value = id
   const [c, m] = await Promise.all([listCasesApi(id), listMessagesApi(id)])
   if (c.code === 200) cases.value = c.data
@@ -329,12 +347,35 @@ async function selectStudy(id: number, keepCase = false) {
     ? stored
     : (cases.value[0]?.id ?? null)
   const next =
-    keepCase && cases.value.some((x) => x.id === caseId.value)
-      ? caseId.value
+    preferCase != null && cases.value.some((x) => x.id === preferCase)
+      ? preferCase
       : cases.value.at(-1)?.id
   if (next != null) await selectCase(next)
-  else clearField()
+  else {
+    clearField()
+    rememberView()
+  }
   loadBaselineSurface()
+}
+
+// --- where you are survives a refresh: ?study=&case= in the URL, and the last view in the
+// browser for when you come back to /studio without them ---------------------------------------
+const LAST_VIEW = 'aero-lab:last-view'
+function rememberView() {
+  const query: Record<string, string> = {}
+  if (studyId.value != null) query.study = String(studyId.value)
+  if (caseId.value != null) query.case = String(caseId.value)
+  router.replace({ query })
+  localStorage.setItem(LAST_VIEW, JSON.stringify({ study: studyId.value, case: caseId.value }))
+}
+function savedView(): { study: number | null; case: number | null } {
+  const q = route.query
+  if (q.study) return { study: Number(q.study), case: q.case ? Number(q.case) : null }
+  try {
+    return JSON.parse(localStorage.getItem(LAST_VIEW) ?? '') ?? { study: null, case: null }
+  } catch {
+    return { study: null, case: null }
+  }
 }
 
 function clearField() {
@@ -343,20 +384,91 @@ function clearField() {
   field.value = null
 }
 
+// Fields come from the newest source that has them: OpenFOAM's once a check has converged.
+const fieldSource = (c: Case) => (latest(c)?.source === 'openfoam' ? 'openfoam' : 'gnn')
+
 async function selectCase(id: number) {
+  const changed = caseId.value !== id
   caseId.value = id
-  probe.value = null
+  rememberView()
+  const c = cases.value.find((x) => x.id === id)
+  if (changed) {
+    probe.value = null
+    convergence.value = null
+    if (c && activeJob(c)) chartTab.value = 'cfd'
+    else if (chartTab.value === 'cfd' && c && !c.jobs.length) chartTab.value = 'cp'
+  }
+  loadConvergence(id)
   loadingField.value = true
-  const res = await getFieldApi(id)
+  let res = c ? await getFieldApi(id, fieldSource(c)) : null
+  if (!res && c && fieldSource(c) !== 'gnn') res = await getFieldApi(id, 'gnn')
   loadingField.value = false
   if (caseId.value !== id) return // a newer selection won
-  const c = cases.value.find((x) => x.id === id)
   if (res?.code === 200 && c) {
     fieldPayload.value = res.data
     field.value = new FlowField(res.data, c.u_inf)
   } else {
     fieldPayload.value = null
     field.value = null
+  }
+}
+
+async function loadConvergence(id: number) {
+  const c = cases.value.find((x) => x.id === id)
+  if (!c?.jobs.length) {
+    convergence.value = null
+    return
+  }
+  const res = await getConvergenceApi(id)
+  if (caseId.value === id) convergence.value = res?.code === 200 ? res.data : null
+}
+
+// --- following solver runs ---------------------------------------------------------------------
+// While any case in the open study has a queued or running OpenFOAM job, re-read the cases
+// every few seconds (and the selected case's convergence). When a job finishes, say so and, if
+// it is the case on screen, load its new fields. Nothing polls when no run is open.
+const POLL_MS = 3000
+const activeJob = (c: Case): Job | undefined =>
+  c.jobs.find((j) => j.status === 'queued' || j.status === 'running')
+let pollTimer: number | undefined
+let polling = false
+
+async function poll() {
+  const id = studyId.value
+  if (polling || id == null || document.hidden || !cases.value.some(activeJob)) return
+  polling = true
+  try {
+    const before = new Map(cases.value.flatMap((c) => c.jobs.map((j) => [j.id, j.status])))
+    const res = await listCasesApi(id, true).catch(() => null)
+    if (res?.code !== 200 || studyId.value !== id) return
+    cases.value = res.data
+    for (const c of res.data) {
+      for (const j of c.jobs) {
+        const was = before.get(j.id)
+        if (!was || was === j.status || (j.status !== 'done' && j.status !== 'failed')) continue
+        announce(c, j)
+        if (c.id === caseId.value) await selectCase(c.id)
+      }
+    }
+    if (caseId.value != null && selected.value?.jobs.length) loadConvergence(caseId.value)
+  } finally {
+    polling = false
+  }
+}
+
+function announce(c: Case, j: Job) {
+  const what = `${c.airfoil} at ${c.aoa_deg}°`
+  if (j.status === 'done') {
+    const r = latest(c)
+    ElMessage.success(
+      `OpenFOAM finished ${what}: Cl ${fmt(r?.cl, 3)}, Cd ${fmt(r?.cd, 4)} (now shown)`
+    )
+  } else {
+    ElMessage({
+      type: 'warning',
+      duration: 8000,
+      message: `OpenFOAM run for ${what} failed: ${j.error?.split('\n')[0] ?? 'no reason given'}`
+    })
   }
 }
 
@@ -381,10 +493,7 @@ async function runCase(data: { airfoil: string; aoa_deg: number; u_inf: number }
   running.value = true
   try {
     const res = await createCaseApi(studyId.value, data)
-    if (res.code === 200) {
-      await selectStudy(studyId.value)
-      await selectCase(res.data.id)
-    }
+    if (res.code === 200) await selectStudy(studyId.value, res.data.id)
   } finally {
     running.value = false
   }
@@ -406,8 +515,9 @@ async function sendChat(text: string) {
 async function verify(id: number) {
   const res = await verifyCaseApi(id)
   if (res.code === 200) {
-    ElMessage.success('OpenFOAM run queued')
-    if (studyId.value) await selectStudy(studyId.value, true)
+    ElMessage.success('OpenFOAM run queued. Its progress shows under CFD run.')
+    if (studyId.value) await selectStudy(studyId.value, id)
+    chartTab.value = 'cfd'
   }
 }
 
@@ -420,8 +530,12 @@ function onUserCommand(cmd: string) {
 
 onMounted(async () => {
   await loadStudies()
-  if (studies.value.length) await selectStudy(studies.value.at(-1)!.id)
+  const view = savedView()
+  const id = studies.value.some((s) => s.id === view.study) ? view.study : studies.value.at(-1)?.id
+  if (id != null) await selectStudy(id, view.case)
+  pollTimer = window.setInterval(poll, POLL_MS)
 })
+onBeforeUnmount(() => window.clearInterval(pollTimer))
 </script>
 
 <style scoped>
@@ -679,6 +793,22 @@ onMounted(async () => {
 .tabs button.on {
   color: var(--text);
   border-bottom-color: var(--accent);
+}
+.live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  animation: blink 1.2s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
 }
 .chart-body {
   flex: 1;

@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios'
 import request from '@/utils/request'
-import type { ApiResponse, Case, FieldPayload, Job, Message, Study } from '@/types/api'
+import type { ApiResponse, Case, Convergence, FieldPayload, Job, Message, Study } from '@/types/api'
 
 // The axios interceptor unwraps the HTTP response, so each call resolves to the JSON envelope.
 // `quiet`: the caller handles failure itself, so request.js shows no error toast.
@@ -12,8 +12,9 @@ export const createStudyApi = (data: { name: string; description?: string }) =>
   call<Study>({ url: '/api/studies', method: 'post', data })
 export const deleteStudyApi = (id: number) =>
   call<null>({ url: `/api/studies/${id}`, method: 'delete' })
-export const listCasesApi = (studyId: number) =>
-  call<Case[]>({ url: `/api/studies/${studyId}/cases`, method: 'get' })
+// `quiet` for background polling: a dropped poll shouldn't toast every few seconds
+export const listCasesApi = (studyId: number, quiet = false) =>
+  call<Case[]>({ url: `/api/studies/${studyId}/cases`, method: 'get', quiet })
 export const createCaseApi = (
   studyId: number,
   data: { airfoil: string; aoa_deg: number; u_inf: number }
@@ -39,3 +40,8 @@ export const getFieldApi = (caseId: number, source = 'gnn') =>
     params: { source },
     quiet: true
   }).catch(() => null)
+// The newest OpenFOAM run of a case with its residual and Cl/Cd histories; null when none.
+export const getConvergenceApi = (caseId: number) =>
+  call<Convergence>({ url: `/api/cases/${caseId}/convergence`, method: 'get', quiet: true }).catch(
+    () => null
+  )

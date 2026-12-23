@@ -81,7 +81,9 @@ for ((t=start+1; t<=end; t++)); do
   echo ""
   echo "smoothSolver:  Solving for Ux, Initial residual = $r, Final residual = 0, No Iterations 1"
   echo "GAMG:  Solving for p, Initial residual = $r, Final residual = 0, No Iterations 1"
-  echo "$t 0.012 0.5" >> $dat
+  # Cl climbs through the first segment, so the runner needs a second one to see it settle
+  cl=$(awk -v t=$t 'BEGIN{print (t <= 200 ? 0.5 + t * 0.001 : 0.7)}')
+  echo "$t 0.012 $cl" >> $dat
   if (( t % 40 == 0 )); then sleep 0.15; fi
 done
 mkdir -p $end
@@ -119,7 +121,7 @@ def fake_openfoam(tmp_path):
 def test_runner_reports_progress_while_simplefoam_runs(fake_openfoam):
     snapshots = []
     run = fake_openfoam.run(parse_naca("NACA 0012"), 2.0, 30.0, progress=snapshots.append)
-    assert run.converged and run.cl == pytest.approx(0.5)
+    assert run.converged and run.cl == pytest.approx(0.7)
     stages = [s["stage"] for s in snapshots]
     assert stages[0] == "meshing" and "checkMesh" in stages and stages[-1] == "saving fields"
     during = [s for s in snapshots if s["stage"] == "simpleFoam"]
@@ -127,8 +129,9 @@ def test_runner_reports_progress_while_simplefoam_runs(fake_openfoam):
     iterations = [s["iteration"] for s in during]
     assert len(set(iterations)) >= 3 and iterations == sorted(iterations)
     last = during[-1]
-    assert last["iteration"] == 200 and last["residuals"]["it"][-1] == 200
-    assert last["forces"]["cl"][-1] == 0.5 and last["cap"] == 400
+    # two segments (1-200, 201-300), every iteration once, in order
+    assert last["iteration"] == 300 and last["residuals"]["it"] == list(range(1, 301))
+    assert last["forces"]["cl"][-1] == 0.7 and last["cap"] == 400 and last["end"] == 300
     assert snapshots[-1]["max_cl_drift"] == fake_openfoam.max_cl_drift  # the stopping test
 
 

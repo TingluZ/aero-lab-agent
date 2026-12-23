@@ -2,6 +2,32 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-23 · Live CFD progress, tracing, Cp legend
+
+**Built**
+- `app/cfd/monitor.py` follows a simpleFoam run (residuals from its log, Cl/Cd from
+  forceCoeffs); the runner streams each command's log and reports every 3 s. The worker keeps
+  the snapshot on `jobs.progress` (migration `2ae73a0a45d5`), including after a failure, and
+  re-queues jobs a stopped worker left running. `GET /cases/{id}/convergence`. Decision 0019.
+- Studio: a "CFD run" tab with residuals (log scale) and Cl/Cd, the two windows the stopping rule
+  compares shaded, the stage, iteration against the cap, and the drift against its tolerance.
+  The page polls while a run is open, toasts when one finishes or fails, and loads OpenFOAM's
+  fields once a check converges. Cards show queued / iteration / failed (with Retry).
+- The URL carries `?study=&case=`, so a refresh stays on the case being viewed (it used to jump
+  to the study's newest case).
+- Surface Cp legend: colour = surface, line style = case, with the case names.
+- Logfire: a span per surrogate call (verdict, failed checks, timing) and per OpenFOAM check
+  (outcome, Cl/Cd, iterations, `gate_right`), with a child span per OpenFOAM step.
+
+**Checked**: 151 tests pass (new: monitor parsing across split reads and segments, runner
+progress against a fake OpenFOAM, worker/API progress, stale-job requeue), ruff clean, frontend
+type-checks and builds. Ran API + worker + Vite here with a fake simpleFoam: the chart filled
+in live, the refresh stayed on the case, the failure toast and card state showed. Not run here:
+real OpenFOAM (no install in this container) and Docker; Logfire sending (tests never send).
+
+**Next**: T rebuilds (`docker compose up --build`) and runs a case that should settle (e.g.
+NACA 3512 at 7°). The two failed 19.5° runs are past the training range and near stall.
+
 ## 2026-12-23 · Phase 3: OpenFOAM solver check
 
 **Built**

@@ -48,7 +48,7 @@ service.interceptors.response.use(
       } else if (!err.config?.quiet) {
         ElMessage.error(err.response.data?.message || 'Request failed')
       }
-    } else {
+    } else if (!err.config?.quiet) {
       ElMessage.error('Internet error, check backend')
     }
     return Promise.reject(err)

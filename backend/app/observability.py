@@ -4,6 +4,9 @@ What gets traced:
 - every agent run: the prompt, each model request, each tool call with its arguments and
   result, retries from the grounding check, token usage (instrument_pydantic_ai)
 - every API request (instrument_fastapi)
+- every surrogate call (case_service.create_case): prediction, gate verdict, failed checks
+- every OpenFOAM check in the worker (worker.run_once): outcome, forces, whether the gate was
+  right, with a child span per OpenFOAM step (app/cfd/openfoam.py)
 
 SQL is not traced yet: opentelemetry-instrumentation-sqlalchemy supports SQLAlchemy < 2.1
 and this project uses 2.1. See docs/decisions/0008-logfire-tracing.md.

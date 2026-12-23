@@ -53,13 +53,18 @@ class Monitor:
 
     # --- following the solver --------------------------------------------------------------
     def follow(self, log: Path, end: int) -> None:
-        """Start reading a new segment's log (each segment rewrites log.simpleFoam)."""
+        """Start reading a new segment's log. Each segment rewrites log.simpleFoam, so the last
+        segment's copy is removed first: read again, it would replay finished iterations, and
+        the new file would then be read from the old file's length."""
+        log.unlink(missing_ok=True)
         self.stage, self.end = "simpleFoam", end
         self._log, self._offset, self._partial = log, 0, ""
 
     def poll(self) -> None:
         if self._log is not None and self._log.exists():
             with self._log.open("r", errors="replace") as fh:
+                if fh.seek(0, 2) < self._offset:  # rewritten under us: start over
+                    self._offset, self._partial = 0, ""
                 fh.seek(self._offset)
                 chunk = fh.read()
                 self._offset = fh.tell()

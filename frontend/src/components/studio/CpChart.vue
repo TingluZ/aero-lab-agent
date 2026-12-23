@@ -2,16 +2,40 @@
      (negative Cp up), the usual aerodynamics convention: the suction side then sits on top, and
      the area between the two curves is proportional to the section's lift. -->
 <template>
-  <div ref="el" class="chart" />
+  <div class="wrap">
+    <!-- Own legend: two keys that ECharts' legend can't show apart (its swatches are always
+         solid). Colour says which surface, line style says which case. -->
+    <div class="legend">
+      <span class="key"><i class="sw" :style="{ background: UPPER }" />upper (suction)</span>
+      <span class="key"><i class="sw" :style="{ background: LOWER }" />lower (pressure)</span>
+      <span class="sep" />
+      <span class="key"
+        ><svg class="ln"><line x1="0" y1="4" x2="22" y2="4" /></svg
+        >{{ surfaceLabel ?? 'this case' }}</span
+      >
+      <span v-if="baseline" class="key"
+        ><svg class="ln dashed"><line x1="0" y1="4" x2="22" y2="4" /></svg
+        >{{ baselineLabel ?? 'baseline' }}</span
+      >
+    </div>
+    <div ref="el" class="chart" />
+  </div>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { axisStyle, echarts, legendStyle, tooltipStyle } from '@/lib/echarts'
+import { axisStyle, echarts, tooltipStyle } from '@/lib/echarts'
 import type { FieldPayload } from '@/types/api'
 
 type Surface = FieldPayload['surface']
-const props = defineProps<{ surface: Surface | null; baseline?: Surface | null; uInf?: number }>()
+const props = defineProps<{
+  surface: Surface | null
+  baseline?: Surface | null
+  surfaceLabel?: string
+  baselineLabel?: string
+}>()
+const UPPER = '#5ab0ff'
+const LOWER = '#ff8a5c'
 const el = ref<HTMLDivElement>()
 let chart: echarts.ECharts | null = null
 
@@ -27,25 +51,32 @@ function render() {
   const series: echarts.EChartsCoreOption[] = []
   const line = (name: string, data: [number, number][], color: string, dashed = false) => ({
     name,
+    // a faded dashed line for the baseline, so it reads as the reference behind this case
+    z: dashed ? 1 : 2,
     type: 'line',
     data,
     showSymbol: false,
-    lineStyle: { color, width: dashed ? 1 : 1.6, type: dashed ? 'dashed' : 'solid' },
+    lineStyle: {
+      color,
+      width: dashed ? 1.1 : 1.8,
+      type: dashed ? [5, 4] : 'solid',
+      opacity: dashed ? 0.7 : 1
+    },
     itemStyle: { color }
   })
   if (props.surface) {
-    series.push(line('Upper', side(props.surface, 'upper'), '#5ab0ff'))
-    series.push(line('Lower', side(props.surface, 'lower'), '#ff8a5c'))
+    series.push(line('Upper', side(props.surface, 'upper'), UPPER))
+    series.push(line('Lower', side(props.surface, 'lower'), LOWER))
   }
   if (props.baseline) {
-    series.push(line('Baseline upper', side(props.baseline, 'upper'), '#5ab0ff', true))
-    series.push(line('Baseline lower', side(props.baseline, 'lower'), '#ff8a5c', true))
+    series.push(line('Baseline upper', side(props.baseline, 'upper'), UPPER, true))
+    series.push(line('Baseline lower', side(props.baseline, 'lower'), LOWER, true))
   }
   chart.setOption(
     {
       animation: false,
       grid: { left: 44, right: 14, top: 26, bottom: 30 },
-      legend: { ...legendStyle, top: 0, right: 8 },
+      legend: { show: false },
       tooltip: {
         ...tooltipStyle,
         trigger: 'axis',
@@ -89,8 +120,53 @@ watch(() => [props.surface, props.baseline], render)
 </script>
 
 <style scoped>
+.wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
 .chart {
   width: 100%;
   height: 100%;
+}
+.legend {
+  position: absolute;
+  top: 2px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sw {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.sep {
+  width: 1px;
+  height: 12px;
+  background: var(--line-2);
+}
+.ln {
+  width: 22px;
+  height: 8px;
+}
+.ln line {
+  stroke: var(--text);
+  stroke-width: 1.8;
+}
+.ln.dashed line {
+  stroke: var(--text-2);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 4;
 }
 </style>
