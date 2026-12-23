@@ -55,9 +55,13 @@ own case files are not reachable from here; its paper gives the setup but not th
 
 **Why.** The check is only useful if its own error is known and small next to the surrogate's.
 Measured on the 20 exported AirfRANS test cases (`scripts/validate_openfoam.py`,
-`docs/validation/2026-12-23-openfoam-vs-airfrans.md`), see that file for the numbers. The gate's
-thresholds are then read off the curve of bad cases caught against cases escalated
-(`scripts/gate_curve.py`).
+`docs/validation/2026-12-23-openfoam-vs-airfrans.md`): 17 of 20 runs settle, with a mean |Cl
+error| of 0.004 and a mean |Cd error| of 3% against AirfRANS, 2 to 5 minutes each. The GNN's
+mean |Cl error| on the same cases is 0.095. The 3 that don't settle are refused: one with the
+right mean still moving at the cap, and two near stall (12 and 14 degrees), where the check is
+not a reliable reference on this mesh. The gate curve (`scripts/gate_curve.py`) left the
+thresholds unchanged: today's gate sends 35% of these cases to the solver and catches every
+lift error above 0.15; 8 bad cases are too few to move a threshold set on 200 airfoils.
 
 **Trade-offs.** Our mesh is 4x coarser than AirfRANS' and its schemes are our guess, so the check
 carries its own error, measured above. Own mesh code is ~400 lines to maintain instead of a

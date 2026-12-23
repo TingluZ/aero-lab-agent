@@ -117,16 +117,16 @@ def report(rows: list[dict]) -> None:
     """Markdown table and summary of the solver's error against AirfRANS."""
     print(
         "\n| case | airfoil | aoa | U | Cl CFD | Cl OF | Cl err % | Cd CFD | Cd OF | Cd err % "
-        "| its | time s |"
+        "| its | time s | note |"
     )
-    print("|---" * 12 + "|")
-    ok = [r for r in rows if "cl" in r["openfoam"]]
+    print("|---" * 13 + "|")
+    ok = [r for r in rows if r["openfoam"].get("converged")]
     for r in rows:
         of, c = r["openfoam"], r["cfd"]
         if "cl" not in of:
             print(
                 f"| {r['id']} | {r['airfoil']} | {r['aoa']:.2f} | {r['u']:.1f} | {c['cl']:.3f} "
-                f"| failed | | {c['cd']:.4f} | | | | |"
+                f"| | | {c['cd']:.4f} | | | | | failed: {of['error'][:60]} |"
             )
             continue
         print(
@@ -134,13 +134,15 @@ def report(rows: list[dict]) -> None:
             f"| {of['cl']:.3f} | {100 * (of['cl'] - c['cl']) / abs(c['cl']):+.1f} "
             f"| {c['cd']:.4f} | {of['cd']:.4f} | {100 * (of['cd'] - c['cd']) / c['cd']:+.1f} "
             f"| {of['iterations']} | {of['wall_time_s']:.0f} |"
+            + (" |" if of["converged"] else " not settled: refused by the worker |")
         )
     if ok:
         cl_err = np.array([r["openfoam"]["cl"] - r["cfd"]["cl"] for r in ok])
         cd_rel = np.array([(r["openfoam"]["cd"] - r["cfd"]["cd"]) / r["cfd"]["cd"] for r in ok])
         gnn_err = np.array([abs(r["gnn"]["cl"] - r["cfd"]["cl"]) for r in ok])
         print(
-            f"\n{len(ok)}/{len(rows)} solved. OpenFOAM vs AirfRANS: mean |Cl error| "
+            f"\n{len(ok)}/{len(rows)} settled (the worker refuses the rest). On those, "
+            f"OpenFOAM vs AirfRANS: mean |Cl error| "
             f"{np.abs(cl_err).mean():.3f} (max {np.abs(cl_err).max():.3f}, bias "
             f"{cl_err.mean():+.3f}); mean |Cd error| {100 * np.abs(cd_rel).mean():.1f}% "
             f"(max {100 * np.abs(cd_rel).max():.1f}%, bias {100 * cd_rel.mean():+.1f}%). "

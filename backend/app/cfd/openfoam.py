@@ -169,8 +169,9 @@ class OpenFoamRunner:
 
             window = slice(-min(self.average_window, len(coeffs["Cl"])), None)
             cl, cd = float(coeffs["Cl"][window].mean()), float(coeffs["Cd"][window].mean())
-            if not (np.isfinite(cl) and np.isfinite(cd)):
-                raise SolverError("simpleFoam diverged (non-finite forces)")
+            # an airfoil can't make |Cl| > 4 or negative drag: the solution has blown up
+            if not (np.isfinite(cl) and np.isfinite(cd)) or abs(cl) > 4 or cd <= 0:
+                raise SolverError(f"simpleFoam diverged (Cl {cl:.3g}, Cd {cd:.3g})")
             converged = settled or (iterations < end and stats["cl_drift"] <= self.max_cl_drift)
 
             fields_path, surface = None, {}

@@ -66,7 +66,7 @@ def main() -> None:
         r
         for r in json.loads(args.rows.read_text())
         if r["gate"]["verdict"] != "out_of_envelope"
-        and (args.reference == "cfd" or "cl" in r["openfoam"])
+        and (args.reference == "cfd" or r["openfoam"].get("converged"))
     ]
     ref = np.array([r[args.reference]["cl"] for r in rows])
     err = np.abs(np.array([r["gnn"]["cl"] for r in rows]) - ref)
@@ -104,46 +104,53 @@ def main() -> None:
 
 
 def plot(curves, table, bad, path: Path, reference: str) -> None:
+    """One small panel per signal (the step curves overlap too much on one axis)."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    # categorical slots in fixed order; the combined gate gets the first, the darkest line
-    colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2"]
-    text, muted, grid = "#191919", "#666666", "#e5e5e5"
-    fig, ax = plt.subplots(figsize=(7.2, 5.2), dpi=150)
-    ax.plot([0, 100], [0, 100], color=muted, lw=1, ls=(0, (4, 4)))
-    ax.text(62, 55, "no better than random", color=muted, fontsize=8, rotation=35)
+    line, text, muted, grid = "#257de0", "#191919", "#666666", "#e5e5e5"
     share_bad = 100 * bad.mean()
-    ax.plot([0, share_bad, 100], [0, 100, 100], color=muted, lw=1, ls=(0, (1, 3)))
-    ax.text(share_bad + 1.5, 101.5, "perfect signal", color=muted, fontsize=8)
-    for name, color in zip(SIGNALS, colors, strict=True):
+    fig, axes = plt.subplots(2, 3, figsize=(9.6, 6.6), dpi=150, sharex=True, sharey=True)
+    for ax, name in zip(axes.flat, SIGNALS, strict=True):
+        ax.plot([0, 100], [0, 100], color=muted, lw=1, ls=(0, (4, 4)))
+        ax.plot([0, share_bad, 100], [0, 100, 100], color=muted, lw=1, ls=(0, (1, 3)))
         esc, caught = curves[name]
-        lw = 2.6 if name == "gate" else 1.6
-        ax.step(100 * esc, 100 * caught, where="post", color=color, lw=lw, label=name)
-        # today's threshold (score 1.0)
+        ax.step(100 * esc, 100 * caught, where="post", color=line, lw=2)
         v = table[name]
-        x, y = 100 * (v > 1).mean(), 100 * (v[bad] > 1).mean() if bad.any() else 0
-        ax.plot(x, y, "o", ms=8, color=color, mec="white", mew=2, zorder=5)
-    ax.set_xlim(-2, 102)
-    ax.set_ylim(-2, 106)
-    ax.set_xlabel("cases sent to the solver (%)", color=text)
-    ax.set_ylabel("bad surrogate answers caught (%)", color=text)
-    ax.set_title(
-        f"Trust gate: bad answers caught vs cases escalated\n{len(bad)} AirfRANS test cases, "
-        f"{bad.sum()} bad (|Cl error| > {BAD_CL_ERROR} vs {reference}); dots = current thresholds",
+        x, y = 100 * (v > 1).mean(), 100 * (v[bad] > 1).mean() if bad.any() else 0.0
+        ax.plot(x, y, "o", ms=8, color=line, mec="white", mew=2, zorder=5)
+        ax.annotate(
+            f"today: {x:.0f}% sent, {y:.0f}% caught",
+            (x, y),
+            xytext=(8, -14 if y > 50 else 8),
+            textcoords="offset points",
+            fontsize=8,
+            color=text,
+        )
+        ax.set_title("combined gate" if name == "gate" else name, color=text, fontsize=10)
+        ax.set_xlim(-3, 103)
+        ax.set_ylim(-3, 108)
+        ax.grid(color=grid, lw=0.8)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(muted)
+        ax.tick_params(colors=muted, labelsize=8)
+    for ax in axes[1]:
+        ax.set_xlabel("cases sent to the solver (%)", color=text, fontsize=9)
+    for ax in axes[:, 0]:
+        ax.set_ylabel("bad answers caught (%)", color=text, fontsize=9)
+    fig.suptitle(
+        f"Trust gate signals: bad surrogate answers caught vs cases sent to the solver\n"
+        f"{len(bad)} AirfRANS test cases, {bad.sum()} bad (|Cl error| > {BAD_CL_ERROR} vs "
+        f"{reference}). Dashed: no better than random; dotted: perfect signal.",
         color=text,
         fontsize=10,
-        loc="left",
+        x=0.01,
+        ha="left",
     )
-    ax.grid(color=grid, lw=0.8)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color(muted)
-    ax.tick_params(colors=muted)
-    ax.legend(frameon=False, loc="lower right", fontsize=9, labelcolor=text)
     fig.tight_layout()
     fig.savefig(path)
     print(f"\nplot: {path}")

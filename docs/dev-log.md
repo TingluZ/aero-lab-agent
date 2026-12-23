@@ -2,6 +2,33 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-23 · Phase 3: OpenFOAM solver check
+
+**Built**
+- `app/cfd/`: `mesh.py` generates a structured C-grid around any NACA airfoil and writes it as
+  an OpenFOAM polyMesh (blockMesh diverged; equal near-wall heights on neighbouring grid lines
+  keep wake cells orthogonal). `case.py` writes an AirfRANS-style simpleFoam case (SIMPLEC,
+  k-omega SST, freestream BCs). `openfoam.py` runs checkMesh, potentialFoam, simpleFoam in
+  segments until the 300-iteration means of Cl and Cd stop drifting, then stores fields and
+  surface Cp like the surrogate's. `foam_io.py` reads ASCII fields, forceCoeffs, logs.
+- Worker: `SOLVER=openfoam` stores the solver's result (`source = "openfoam"`), scores the
+  surrogate's answer (`meta.surrogate_score`), marks drag validated for that case, and refuses a
+  run that didn't settle. `Dockerfile.worker` on `opencfd/openfoam-run:2606`; compose uses it.
+- Agent: `predict` queues solver checks for untrusted cases (up to 3 per request); the prompt
+  says those numbers are the surrogate's until the check finishes.
+- `scripts/validate_openfoam.py` and `scripts/gate_curve.py`. Decision 0018.
+
+**Checked**: 142 tests pass plus the real OpenFOAM coarse test (run here in a chroot of the
+OpenCFD image), ruff clean. Solver vs AirfRANS on the 20 test cases
+(docs/validation/2026-12-23-openfoam-vs-airfrans.md): 17 settle, Cl error 0.004, Cd error 3%,
+~3 min each on 4 cores; 3 refused (two near stall). Gate curve: today's thresholds send 35% to
+the solver and catch 5 of 8 answers off by more than 0.1 (all 4 above 0.15); kept. Not run:
+`docker compose up` with the new worker image (no Docker daemon here), real-LLM evals.
+
+**Next**: T builds the worker image on the Mac and runs a doubtful case end to end. Open: stall
+cases (finer leading edge or more iterations), CI job in the OpenFOAM image, recalibrating the
+gate on scored solver runs.
+
 ## 2026-12-23 · Seed-ensemble trust gate, drag flag
 
 **Built**
