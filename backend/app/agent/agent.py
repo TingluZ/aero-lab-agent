@@ -74,6 +74,10 @@ How to work:
    The verdict is about lift. Drag has its own flag: when you quote Cd or L/D, or a comparison
    or "best" choice rests on them, and drag_validated is false, say in one sentence that drag is
    not validated (drag_note says why), so the user doesn't act on it.
+   Cases that are not trusted are checked with the CFD solver (OpenFOAM) in the background, a
+   few per request: predict lists them in solver_checks_queued. Say that their numbers are the
+   surrogate's for now and that a solver check is running; don't promise when it finishes.
+   A case whose source is "openfoam" was solved by CFD: say its numbers are solver-verified.
 5. Answer briefly, in plain sentences, with kind="answer" and the case_ids the answer is about.
    The app shows a table of those cases, so quote only the few numbers that answer the question.
 
@@ -92,6 +96,7 @@ class AgentDeps:
     # Numbers the answer may contain: filled from the user's words and from every tool result.
     allowed_numbers: set[float] = field(default_factory=set)
     case_ids: list[int] = field(default_factory=list)  # cases touched in this run
+    solver_checks: int = 0  # solver jobs queued automatically in this run (budgeted)
 
     def allow(self, obj) -> None:
         self.allowed_numbers.update(flatten_numbers(obj))
@@ -194,15 +199,35 @@ def predict(
             case = case_service.create_case(ctx.deps.db, ctx.deps.user, ctx.deps.study.id, data)
         rows.append(case_row(case))
     ctx.deps.touch([r["case_id"] for r in rows])
+    queued = _queue_solver_checks(ctx.deps, rows)
+    if queued:
+        rows = [case_row(ctx.deps.db.get(Case, r["case_id"])) for r in rows]
     out = {
         "predictor": settings.PREDICTOR,
         "cases": without_note(rows),
         "not_trusted": [r["case_id"] for r in rows if r["trust_verdict"] != "trusted"],
     }
+    if queued:
+        out["solver_checks_queued"] = queued
     if notes := drag_notes(rows):
         out["drag_note"] = notes
     ctx.deps.allow(out)
     return out
+
+
+def _queue_solver_checks(deps: AgentDeps, rows: list[dict]) -> list[int]:
+    """Queue a CFD check for each case the gate doesn't trust, within the per-request budget
+    (AUTO_VERIFY_PER_REQUEST). Cases already solved or queued are skipped."""
+    queued = []
+    for row in rows:
+        if deps.solver_checks >= settings.AUTO_VERIFY_PER_REQUEST:
+            break
+        if row["trust_verdict"] == "trusted" or row["status"] != "predicted":
+            continue
+        case_service.queue_verification(deps.db, deps.db.get(Case, row["case_id"]))
+        deps.solver_checks += 1
+        queued.append(row["case_id"])
+    return queued
 
 
 def list_cases(ctx: RunContext[AgentDeps]) -> dict:

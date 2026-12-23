@@ -22,6 +22,18 @@ class Settings(BaseSettings):
     GNN_ARTIFACT_DIR: Path = BASE_DIR / "artifacts" / "airfrans-gnn"
     # Predicted fields, one .npz per result, read by GET /api/cases/{id}/field.
     FIELDS_DIR: Path = BASE_DIR / "fields"
+    # CFD solver behind the jobs table (python -m app.worker): "openfoam" in the worker
+    # container (backend/Dockerfile.worker), "none" elsewhere, where jobs fail with a message.
+    SOLVER: str = "none"
+    OPENFOAM_BASHRC: str = "/usr/lib/openfoam/openfoam2606/etc/bashrc"
+    OPENFOAM_PREFIX: str = ""  # command prefix for a sandboxed install, e.g. "chroot /opt/of"
+    OPENFOAM_PROCS: int = 4  # MPI ranks per run
+    OPENFOAM_MESH: str = "medium"  # app/cfd/mesh.py LEVELS
+    OPENFOAM_ITERATIONS: int = 3000  # simpleFoam iteration cap
+    OPENFOAM_WORK_DIR: Path = BASE_DIR / "cfd-runs"  # case directories while they run
+    # Doubtful predictions are queued for a solver check automatically, at most this many per
+    # agent request (the design doc's solver budget). 0 turns automatic checks off.
+    AUTO_VERIFY_PER_REQUEST: int = 3
     # The agent's LLM, as "<provider>:<model>". Providers and their key names are listed in
     # app/llm.py; keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) go in backend/.env.
     AGENT_MODEL: str = "openai:gpt-6-luna"

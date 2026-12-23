@@ -3,13 +3,15 @@
 An engineering agent for airfoil aerodynamics that answers with a fast neural surrogate when it
 can be trusted, and sends the case to a CFD solver when it can't.
 
-> Status: **phase 2**. A chat agent (Pydantic AI, OpenAI or Claude) turns a request into
+> Status: **phase 3**. A chat agent (Pydantic AI, OpenAI or Claude) turns a request into
 > predictions from the GraphSAGE surrogate of
 > [airfrans-fno-gnn](https://github.com/TingluZ/airfrans-fno-gnn), run on any NACA 4- or 5-digit
 > airfoil, as the mean of a 3-seed ensemble. A trust gate marks each lift answer trusted, doubtful
 > or out of envelope, with reasons (the seeds' disagreement is the main signal); drag is flagged as
 > not validated yet. The agent says so, and numbers in its answers are checked against stored
-> results. Next (phase 3): doubtful cases go to OpenFOAM.
+> results. Cases the gate doesn't trust go to an OpenFOAM worker (simpleFoam, k-omega SST, the
+> AirfRANS setup on a generated 68k-cell mesh: Cl within 0.004 and Cd within 3% of AirfRANS
+> CFD), whose answer replaces the surrogate's and scores it.
 
 ## Why
 
@@ -31,6 +33,7 @@ cd backend && uv run python scripts/fetch_gnn_artifacts.py && cd ..
 
 # Everything in Docker (PostgreSQL, API, worker), from the repo root
 docker compose up --build            # API docs at http://localhost:8000/docs
+# (the worker image is OpenCFD's OpenFOAM v2606, amd64 or arm64; OPENFOAM_PROCS=4 by default)
 
 # Front end (hot reload)
 cd frontend && npm ci && npm run dev  # http://localhost:5173
@@ -93,7 +96,8 @@ uv run python -m evals.run -m openai:gpt-6-luna -m anthropic:claude-sonnet-5-5
 | `backend/app/agent/` | Agent, tools, grounding check, code-built report |
 | `backend/app/llm.py` | `AGENT_MODEL` → model; the only place that knows providers |
 | `backend/evals/` | Agent eval prompts, harness and runner |
-| `backend/app/worker.py` | Solver queue worker |
+| `backend/app/worker.py` | Solver queue worker: runs OpenFOAM, scores the surrogate |
+| `backend/app/cfd/` | C-grid mesh, OpenFOAM case, runner, readers |
 | `backend/migrations/` | Alembic migrations |
 | `frontend/` | Vue 3 + Element Plus |
 | `docs/decisions/` | Why each technical choice was made |

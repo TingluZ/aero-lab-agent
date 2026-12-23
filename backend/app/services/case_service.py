@@ -65,7 +65,10 @@ def get_field(db: Session, user: User, case_id: int, source: str) -> dict:
 
 def request_verification(db: Session, user: User, case_id: int) -> Job:
     """Queue a solver run for a case. One open job per case at a time."""
-    case = get_owned_case(db, user, case_id)
+    return queue_verification(db, get_owned_case(db, user, case_id))
+
+
+def queue_verification(db: Session, case: Case) -> Job:
     if any(job.status in ("queued", "running") for job in case.jobs):
         raise BusinessException(message="A solver run for this case is already queued.")
     job = Job(case_id=case.id, kind="openfoam", status="queued")

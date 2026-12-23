@@ -25,6 +25,8 @@ def case_row(case: Case) -> dict:
         "cd": result.cd,
         "l_over_d": result.cl / result.cd if result.cd else None,
         "source": result.source,
+        # predicted | verifying (solver check queued or running) | verified | verify_failed
+        "status": case.status,
         **trust_summary(case.trust),
     }
 
@@ -46,7 +48,7 @@ def trust_summary(trust: dict) -> dict:
         "trust_verdict": trust.get("verdict", "trusted" if in_envelope else "out_of_envelope"),
         "trust_score": trust.get("score"),
         "trust_reasons": failed,
-        # the verdict is about lift; drag has its own flag (no source validates it yet)
+        # the verdict is about lift; drag has its own flag, set once a solver result exists
         "drag_validated": bool(drag.get("validated", False)),
         "drag_note": drag.get("detail"),
     }
