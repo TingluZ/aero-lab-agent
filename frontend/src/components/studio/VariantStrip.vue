@@ -53,21 +53,17 @@
 
 <script setup lang="ts">
 import TrustBadge from './TrustBadge.vue'
-import { nacaOutline, parseNaca4 } from '@/lib/naca'
+import { airfoilOutline } from '@/lib/naca'
 import { coeff, dragNote, fmt, latest } from '@/lib/trust'
 import type { Case } from '@/types/api'
 
 const props = defineProps<{ cases: Case[]; selectedId: number | null; baselineId: number | null }>()
 const emit = defineEmits<{ select: [id: number]; baseline: [id: number]; verify: [id: number] }>()
 
-const silhouette = (code: string) => {
-  const g = parseNaca4(code)
-  return g
-    ? nacaOutline(g, 30)
-        .map(([x, y]) => `${x},${-y}`)
-        .join(' ')
-    : ''
-}
+const silhouette = (code: string) =>
+  airfoilOutline(code, 30)
+    .map(([x, y]) => `${x},${-y}`)
+    .join(' ')
 
 type Key = 'cl' | 'cd' | 'l_over_d'
 function delta(c: Case, key: Key): number | null {
