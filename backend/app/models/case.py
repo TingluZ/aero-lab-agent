@@ -59,5 +59,9 @@ class Job(Base):
     # queued -> running -> done | failed
     error: Mapped[str | None] = mapped_column(String(500))
     attempts: Mapped[int] = mapped_column(default=0)
+    # Live and final state of the run, written by the worker (app/cfd/monitor.py snapshot):
+    # stage, iteration, residual and Cl/Cd histories. Kept after the run, so a failed run
+    # still shows why it failed.
+    progress: Mapped[dict | None] = mapped_column(JSON)
 
     case: Mapped["Case"] = relationship(back_populates="jobs")

@@ -86,6 +86,16 @@ def get_case_field(
     return Response.success(data=case_service.get_field(db, user, case_id, source))
 
 
+@router.get("/cases/{case_id}/convergence")
+def get_case_convergence(
+    case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """The newest OpenFOAM run of a case: status, error, and its progress with residual and
+    Cl/Cd histories (at most a few hundred points each). Updated every few seconds while the
+    run goes; kept afterwards, including for failed runs."""
+    return Response.success(data=case_service.get_convergence(db, user, case_id))
+
+
 @router.post("/cases/{case_id}/verify")
 def verify_case(
     case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)

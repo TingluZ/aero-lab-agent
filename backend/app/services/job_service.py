@@ -28,6 +28,23 @@ def claim_next_job(db: Session) -> Job | None:
     return job
 
 
+def requeue_stale_jobs(db: Session, max_attempts: int = 3) -> list[Job]:
+    """Jobs still marked running when a worker starts were cut off (container stopped, Mac
+    asleep): queue them again, or fail them after max_attempts. Assumes one worker, as in
+    docker compose; with several, a live worker's job would look stale too."""
+    stale = list(db.execute(select(Job).where(Job.status == "running")).scalars())
+    for job in stale:
+        if job.attempts >= max_attempts:
+            job.status = "failed"
+            job.error = f"Stopped {job.attempts} times before finishing."
+            job.case.status = "verify_failed"
+        else:
+            job.status = "queued"
+            job.progress = None
+    db.commit()
+    return stale
+
+
 def finish_job(db: Session, job: Job, *, error: str | None = None) -> None:
     job.status = "failed" if error else "done"
     job.error = error[:500] if error else None

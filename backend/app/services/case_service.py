@@ -4,6 +4,9 @@ This is phase 0 of the request flow in the design doc: no LLM yet. The agent (ph
 call create_case() as a tool, so everything it reports traces back to a stored Result.
 """
 
+import time
+
+import logfire
 from sqlalchemy.orm import Session
 
 from app.common.exceptions import BusinessException
@@ -20,30 +23,61 @@ def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Cas
     """Predict, then run the trust gate on the prediction. The verdict goes on the case
     (case.trust), the gate's raw inputs with the result (result.meta["signals"])."""
     study = get_owned_study(db, user, study_id)
-    prediction = get_predictor(settings.PREDICTOR).predict(
-        CaseInput(airfoil=data.airfoil, aoa_deg=data.aoa_deg, u_inf=data.u_inf)
-    )
-    trust = evaluate_trust(parse_naca(data.airfoil), data.aoa_deg, data.u_inf, prediction.signals)
-    case = Case(
-        study_id=study.id,
+    # One span per surrogate call, from the agent's tool or the Run surrogate button: how long
+    # the model took and what the gate said, so gate verdicts can be compared with later
+    # OpenFOAM checks (the worker's span carries gate_right) in Logfire.
+    with logfire.span(
+        "surrogate {airfoil} α={aoa_deg}° {u_inf} m/s",
         airfoil=data.airfoil,
         aoa_deg=data.aoa_deg,
         u_inf=data.u_inf,
-        status="predicted",
-        trust=trust,
-    )
-    case.results.append(
-        Result(
-            source=prediction.source,
-            cl=prediction.cl,
-            cd=prediction.cd,
-            fields_path=prediction.fields_path,
-            meta={**prediction.meta, "signals": prediction.signals},
+        predictor=settings.PREDICTOR,
+        study_id=study.id,
+    ) as span:
+        started = time.perf_counter()
+        prediction = get_predictor(settings.PREDICTOR).predict(
+            CaseInput(airfoil=data.airfoil, aoa_deg=data.aoa_deg, u_inf=data.u_inf)
         )
-    )
-    db.add(case)
-    db.commit()
-    db.refresh(case)
+        predict_s = time.perf_counter() - started
+        trust = evaluate_trust(
+            parse_naca(data.airfoil), data.aoa_deg, data.u_inf, prediction.signals
+        )
+        span.set_attributes(
+            {
+                "source": prediction.source,
+                "cl": prediction.cl,
+                "cd": prediction.cd,
+                "predict_s": round(predict_s, 3),
+                "verdict": trust.get("verdict"),
+                "trust_score": trust.get("score"),
+                "failed_checks": [
+                    r["check"]
+                    for r in trust.get("reasons", [])
+                    if isinstance(r, dict) and not r.get("passed")
+                ],
+            }
+        )
+        case = Case(
+            study_id=study.id,
+            airfoil=data.airfoil,
+            aoa_deg=data.aoa_deg,
+            u_inf=data.u_inf,
+            status="predicted",
+            trust=trust,
+        )
+        case.results.append(
+            Result(
+                source=prediction.source,
+                cl=prediction.cl,
+                cd=prediction.cd,
+                fields_path=prediction.fields_path,
+                meta={**prediction.meta, "signals": prediction.signals},
+            )
+        )
+        db.add(case)
+        db.commit()
+        db.refresh(case)
+        span.set_attribute("case_id", case.id)
     return case
 
 
@@ -61,6 +95,21 @@ def get_field(db: Session, user: User, case_id: int, source: str) -> dict:
     if path is None or not path.exists():
         raise BusinessException(message=f"No {source} fields for this case.", code=404)
     return field_store.to_payload(path, source)
+
+
+def get_convergence(db: Session, user: User, case_id: int) -> dict:
+    """The newest solver job of a case with its full progress (residual and Cl/Cd history).
+    Case lists carry only the job summary; the chart asks for this."""
+    case = get_owned_case(db, user, case_id)
+    job = case.jobs[-1] if case.jobs else None
+    if job is None:
+        raise BusinessException(message="No solver run for this case.", code=404)
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "error": job.error,
+        "progress": job.progress or {},
+    }
 
 
 def request_verification(db: Session, user: User, case_id: int) -> Job:

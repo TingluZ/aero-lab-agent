@@ -25,14 +25,17 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import logfire
 import numpy as np
 
 from app.cfd.case import write_case
 from app.cfd.foam_io import final_residuals, patch_cells, read_field, read_force_coeffs
 from app.cfd.mesh import LEVELS, MeshLevel
+from app.cfd.monitor import Monitor
 from app.surrogate import fields as field_store
 from app.surrogate.forces import pressure_coefficient
 from app.surrogate.morph import Outline
@@ -68,6 +71,7 @@ class OpenFoamRunner:
     max_cd_drift: float = 0.02  # same for Cd, relative
     work_dir: Path | None = None  # where case directories go; a temp dir when None
     keep_case: bool = False  # keep the case directory after the run (debugging)
+    poll_seconds: float = 3.0  # how often a running solver's progress is read and reported
 
     def _settled(self, coeffs: dict) -> tuple[bool, dict]:
         """Compare the mean of the last window with the window before it. Also reports the
@@ -91,18 +95,37 @@ class OpenFoamRunner:
         return bool(cl_drift <= self.max_cl_drift and cd_drift <= self.max_cd_drift), stats
 
     # --- running OpenFOAM ---------------------------------------------------------------------
-    def _run(self, case_dir: Path, command: str, logname: str, timeout: float) -> str:
+    def _run(
+        self,
+        case_dir: Path,
+        command: str,
+        logname: str,
+        timeout: float,
+        watch: Callable[[], None] | None = None,
+    ) -> str:
+        """Run one OpenFOAM command, its output going to log.<name> as it is written, so a
+        Monitor can follow it. `watch` is called every `poll_seconds` while it runs."""
         script = (
             f"source {shlex.quote(self.bashrc)} >/dev/null 2>&1; "
             f"cd {shlex.quote(str(case_dir))} && {command}"
         )
         argv = [*shlex.split(self.prefix), "bash", "-c", script]
-        try:
-            proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise SolverError(f"{logname} took longer than {timeout:.0f} s") from exc
-        out = proc.stdout + proc.stderr
-        (case_dir / f"log.{logname}").write_text(out)
+        log_path = case_dir / f"log.{logname}"
+        deadline = time.monotonic() + timeout
+        with log_path.open("w") as log_file:
+            proc = subprocess.Popen(argv, stdout=log_file, stderr=subprocess.STDOUT, text=True)
+            while True:
+                try:
+                    proc.wait(timeout=min(self.poll_seconds, max(deadline - time.monotonic(), 0)))
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        proc.kill()
+                        proc.wait()
+                        raise SolverError(f"{logname} took longer than {timeout:.0f} s") from None
+                    if watch is not None:
+                        watch()
+        out = log_path.read_text(errors="replace")
         if proc.returncode != 0 or "FOAM FATAL" in out:
             tail = "\n".join(out.strip().splitlines()[-12:])
             raise SolverError(f"{logname} failed:\n{tail}")
@@ -122,13 +145,26 @@ class OpenFoamRunner:
         *,
         fields_dir: Path | None = None,
         timeout: float = 4 * 3600,
+        progress: Callable[[dict], None] | None = None,
     ) -> SolverRun:
+        """`progress`, if given, is called with a Monitor snapshot at each stage and every
+        `poll_seconds` while simpleFoam runs (residual and Cl/Cd histories, iteration, stage)."""
         base = Path(self.work_dir) if self.work_dir else Path(tempfile.gettempdir())
         base.mkdir(parents=True, exist_ok=True)
         case_dir = Path(tempfile.mkdtemp(prefix="case-", dir=base))
         started = time.perf_counter()
         timings = {}
+        monitor = Monitor(case_dir, cap=self.iterations)
+
+        def report(stage: str | None = None) -> None:
+            if stage:
+                monitor.stage = stage
+            monitor.poll()
+            if progress is not None:
+                progress(monitor.snapshot())
+
         try:
+            report("meshing")
             info = write_case(
                 case_dir,
                 foil,
@@ -141,7 +177,11 @@ class OpenFoamRunner:
 
             def step(name: str, command: str, limit: float = 600) -> str:
                 t0 = time.perf_counter()
-                out = self._run(case_dir, command, name, limit)
+                if name != "simpleFoam":
+                    report(name)
+                with logfire.span("openfoam {step}", step=name, command=command):
+                    watch = report if name == "simpleFoam" else None
+                    out = self._run(case_dir, command, name, limit, watch=watch)
                 timings[name] = round(time.perf_counter() - t0, 2)
                 return out
 
@@ -155,10 +195,21 @@ class OpenFoamRunner:
             end, out = min(self.first_segment, self.iterations), ""
             while True:
                 _set_end_time(case_dir, end)
+                monitor.follow(case_dir / "log.simpleFoam", end)
+                report()
                 out = step("simpleFoam", self._mpi("simpleFoam"), timeout)
+                report()  # the segment's last iterations
                 coeffs = read_force_coeffs(case_dir)
                 iterations = int(coeffs["Time"][-1])
                 settled, stats = self._settled(coeffs)
+                # what the stopping rule saw, for the progress view
+                monitor.extra = {
+                    "cl_drift": _finite(stats["cl_drift"]),
+                    "cd_drift": _finite(stats["cd_drift"]),
+                    "max_cl_drift": self.max_cl_drift,
+                    "max_cd_drift": self.max_cd_drift,
+                    "average_window": self.average_window,
+                }
                 # stopping short of endTime means residualControl was met: the flow is steady
                 if settled or iterations < end or end >= self.iterations:
                     break
@@ -174,6 +225,7 @@ class OpenFoamRunner:
                 raise SolverError(f"simpleFoam diverged (Cl {cl:.3g}, Cd {cd:.3g})")
             converged = settled or (iterations < end and stats["cl_drift"] <= self.max_cl_drift)
 
+            report("saving fields")
             fields_path, surface = None, {}
             latest = _latest_time(case_dir)
             if fields_dir is not None:
@@ -208,6 +260,10 @@ def _set_end_time(case_dir: Path, end: int) -> None:
     text = re.sub(r"\nendTime\s+\d+;", f"\nendTime {end};", path.read_text(), count=1)
     text = re.sub(r"\nwriteInterval\s+\d+;", f"\nwriteInterval {end};", text, count=1)
     path.write_text(text)
+
+
+def _finite(v: float) -> float | None:
+    return float(v) if np.isfinite(v) else None
 
 
 def _tail_mean(coeffs: dict, name: str, window: slice) -> float | None:
