@@ -90,25 +90,40 @@ def patch_cells(mesh_dir: Path, patch: str) -> np.ndarray:
 def read_force_coeffs(directory: Path) -> dict[str, np.ndarray]:
     """The forceCoeffs function object's table as {column: values}, iterations in `Time`.
 
-    The file is postProcessing/forceCoeffs/0/coefficient.dat (v2006+) or forceCoeffs.dat
-    (older). The header's last comment line names the columns."""
-    root = directory / "postProcessing" / "forceCoeffs" / "0"
-    files = sorted(root.glob("*.dat"))
-    if not files:
-        raise FileNotFoundError(f"no forceCoeffs output under {root}")
+    Each run writes postProcessing/forceCoeffs/<start time>/coefficient.dat (v2006+) or
+    forceCoeffs.dat (older); a run continued from iteration 1000 starts a `1000` directory. The
+    tables are joined in time order. The header's last comment line names the columns."""
+    root = directory / "postProcessing" / "forceCoeffs"
+    starts = sorted((p for p in root.glob("*") if _is_number(p.name)), key=lambda p: float(p.name))
     columns, rows = None, []
-    for line in files[0].read_text().splitlines():
-        if line.startswith("#"):
-            names = line[1:].split()
-            if names and names[0] == "Time":
-                columns = names
+    for start in starts:
+        files = sorted(start.glob("*.dat"))
+        if not files:
             continue
-        if line.strip():
-            rows.append([float(v) for v in line.split()])
+        for line in files[0].read_text().splitlines():
+            if line.startswith("#"):
+                names = line[1:].split()
+                if names and names[0] == "Time":
+                    columns = names
+                continue
+            if line.strip():
+                values = [float(v) for v in line.split()]
+                # a continued run repeats nothing, but drop any overlap to keep Time increasing
+                if rows and values[0] <= rows[-1][0]:
+                    rows = [r for r in rows if r[0] < values[0]]
+                rows.append(values)
     if columns is None or not rows:
-        raise ValueError(f"unreadable forceCoeffs table in {files[0]}")
+        raise FileNotFoundError(f"no forceCoeffs output under {root}")
     data = np.array(rows)
     return {name: data[:, i] for i, name in enumerate(columns)}
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
 
 
 _RESIDUAL = re.compile(r"Solving for (\w+), Initial residual = ([-+0-9.eE]+)")

@@ -30,14 +30,20 @@ own case files are not reachable from here; its paper gives the setup but not th
   non-orthogonal, and simpleFoam diverges. With a common wall-normal distribution near the wall
   and stretching only far out, checkMesh reports max non-orthogonality ~39 degrees.
 - Medium level: 297 surface faces, 89 wake, 144 wall-normal, first cell 2e-6 c (y+ ~1), 68,400
-  cells. About 4 minutes on 4 cores (1,600-1,700 iterations).
+  cells. Minutes per case on 4 cores (numbers in the validation write-up).
 - `app/cfd/case.py` follows the AirfRANS boundary and initial conditions (freestream BCs, k =
   1e-3 U^2/Re, omega = 5 U/c, low-Re wall treatment). SIMPLEC (`consistent yes`, U 0.9, k/omega
   0.7, p unrelaxed): plain SIMPLE oscillated on the medium mesh. potentialFoam initialises the
-  flow; without it the medium mesh was less stable in the first iterations. A runTimeControl stops the
-  run when the mean Cl over a 200-iteration window settles to 5e-4; the answer is the mean over
-  the last window, and a run whose Cl still moves by more than 0.005 is refused (no result
-  stored).
+  flow; without it the medium mesh was less stable in the first iterations.
+- simpleFoam runs in segments (1,000 iterations, then 500 more at a time, up to 3,000) and
+  stops when the mean Cl and Cd of the last 300 iterations agree with the 300 before (Cl within
+  0.005, Cd within 2%); the answer is that last mean. A first version stopped on OpenFOAM's
+  runTimeControl `average` condition and ended one run (NACA 23017, 0.9 degrees) at iteration
+  251 with Cl 0.03 against 0.22: early on the lift can sit still while the flow develops. Run
+  to 3,000 iterations, that case never goes fully steady: Cl wobbles by +-0.03 with a period of
+  ~150 iterations around a mean of 0.220 (AirfRANS 0.219). Comparing window means handles both:
+  the wobble averages out, a slow creep does not pass. A run that reaches the cap without
+  settling is refused (no result stored).
 - Worker: `Dockerfile.worker` builds on OpenCFD's `opencfd/openfoam-run:2606` image (amd64 and
   arm64, so it runs natively on Apple silicon) and adds the backend's Python environment. The
   worker stores the solver's result with `source = "openfoam"`, scores the surrogate's earlier

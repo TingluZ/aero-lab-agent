@@ -10,11 +10,12 @@ Every OpenFOAM command runs as `bash -c "source <bashrc>; <command>"` in the cas
 optionally behind `prefix` (for example `chroot /some/root` in a test sandbox). In the worker
 container (backend/Dockerfile.worker) the bashrc is the OpenCFD image's.
 
-The answer is the mean of Cl and Cd over the last `average_window` iterations; their spread
-over that window is the convergence measure stored with the result. A run that has not settled
-(spread above `max_cl_spread`) still returns its numbers but is marked not converged, and the
-caller decides what to do with it: the worker records the result and says so, it does not
-present an unconverged run as a verification.
+simpleFoam runs in segments (`first_segment`, then `segment` more at a time, up to
+`iterations`), continuing from the last write. After each segment the means of Cl and Cd over
+the last `average_window` iterations are compared with the window before; the run stops when
+they agree within `max_cl_drift` / `max_cd_drift`. The answer is the last window's mean. A run
+that reaches the cap without settling still returns its numbers but is marked not converged,
+and the caller decides what to do with it: the worker refuses to store it as a verification.
 """
 
 import logging
@@ -59,11 +60,35 @@ class OpenFoamRunner:
     prefix: str = ""  # e.g. "chroot /opt/ofroot" for a sandboxed install
     procs: int = 1
     level: MeshLevel = LEVELS["medium"]
-    iterations: int = 3000
-    average_window: int = 200
-    max_cl_spread: float = 0.005  # max - min of Cl over the averaging window
+    iterations: int = 3000  # cap
+    first_segment: int = 1000  # iterations before the first convergence test
+    segment: int = 500  # iterations added while the forces still drift
+    average_window: int = 300  # answer = mean over the last window (2+ periods of a wobble)
+    max_cl_drift: float = 0.005  # |mean Cl of last window - mean of the one before|
+    max_cd_drift: float = 0.02  # same for Cd, relative
     work_dir: Path | None = None  # where case directories go; a temp dir when None
     keep_case: bool = False  # keep the case directory after the run (debugging)
+
+    def _settled(self, coeffs: dict) -> tuple[bool, dict]:
+        """Compare the mean of the last window with the window before it. Also reports the
+        oscillation (max - min of Cl in the last window), which a settled mean may still have."""
+        w = self.average_window
+        cl, cd = coeffs["Cl"], coeffs["Cd"]
+        if len(cl) < 2 * w:
+            return False, {
+                "cl_drift": float("inf"),
+                "cd_drift": float("inf"),
+                "cl_oscillation": None,
+            }
+        cl_drift = abs(cl[-w:].mean() - cl[-2 * w : -w].mean())
+        cd_mean = cd[-w:].mean()
+        cd_drift = abs(cd_mean - cd[-2 * w : -w].mean()) / max(abs(cd_mean), 1e-9)
+        stats = {
+            "cl_drift": float(cl_drift),
+            "cd_drift": float(cd_drift),
+            "cl_oscillation": float(cl[-w:].max() - cl[-w:].min()),
+        }
+        return bool(cl_drift <= self.max_cl_drift and cd_drift <= self.max_cd_drift), stats
 
     # --- running OpenFOAM ---------------------------------------------------------------------
     def _run(self, case_dir: Path, command: str, logname: str, timeout: float) -> str:
@@ -110,7 +135,7 @@ class OpenFoamRunner:
                 aoa_deg,
                 u_inf,
                 self.level,
-                iterations=self.iterations,
+                iterations=min(self.first_segment, self.iterations),
                 procs=self.procs,
             )
 
@@ -124,22 +149,29 @@ class OpenFoamRunner:
             step("potentialFoam", "potentialFoam -initialiseUBCs")
             if self.procs > 1:
                 step("decomposePar", "decomposePar -force")
-            out = step("simpleFoam", self._mpi("simpleFoam"), timeout)
+            # Run in segments: stop once the windowed means of Cl and Cd stop drifting, or at
+            # the cap. Some cases never go fully steady (Cl wobbles with a period of ~150
+            # iterations around a mean that matches AirfRANS); their mean still settles.
+            end, out = min(self.first_segment, self.iterations), ""
+            while True:
+                _set_end_time(case_dir, end)
+                out = step("simpleFoam", self._mpi("simpleFoam"), timeout)
+                coeffs = read_force_coeffs(case_dir)
+                iterations = int(coeffs["Time"][-1])
+                settled, stats = self._settled(coeffs)
+                # stopping short of endTime means residualControl was met: the flow is steady
+                if settled or iterations < end or end >= self.iterations:
+                    break
+                end = min(end + self.segment, self.iterations)
             if self.procs > 1:
                 step("reconstructPar", "reconstructPar -latestTime")
             step("postProcess", "postProcess -func writeCellCentres -latestTime")
 
-            coeffs = read_force_coeffs(case_dir)
-            iterations = int(coeffs["Time"][-1])
             window = slice(-min(self.average_window, len(coeffs["Cl"])), None)
-            cl_tail, cd_tail = coeffs["Cl"][window], coeffs["Cd"][window]
-            cl, cd = float(cl_tail.mean()), float(cd_tail.mean())
-            cl_spread = float(cl_tail.max() - cl_tail.min())
-            cd_spread = float(cd_tail.max() - cd_tail.min())
+            cl, cd = float(coeffs["Cl"][window].mean()), float(coeffs["Cd"][window].mean())
             if not (np.isfinite(cl) and np.isfinite(cd)):
                 raise SolverError("simpleFoam diverged (non-finite forces)")
-            stopped_early = iterations < self.iterations  # residualControl reached
-            converged = stopped_early or cl_spread <= self.max_cl_spread
+            converged = settled or (iterations < end and stats["cl_drift"] <= self.max_cl_drift)
 
             fields_path, surface = None, {}
             latest = _latest_time(case_dir)
@@ -154,8 +186,7 @@ class OpenFoamRunner:
                 "mesh": {**info, **mesh_report},
                 "iterations": iterations,
                 "converged": converged,
-                "cl_spread": cl_spread,
-                "cd_spread": cd_spread,
+                **stats,
                 "residuals": final_residuals(out),
                 "cd_pressure": _tail_mean(coeffs, "Cd(p)", window),
                 "procs": self.procs,
@@ -168,6 +199,14 @@ class OpenFoamRunner:
         finally:
             if not self.keep_case:
                 shutil.rmtree(case_dir, ignore_errors=True)
+
+
+def _set_end_time(case_dir: Path, end: int) -> None:
+    path = case_dir / "system" / "controlDict"
+    """Set endTime, and write fields only then (a continued run starts from that write)."""
+    text = re.sub(r"\nendTime\s+\d+;", f"\nendTime {end};", path.read_text(), count=1)
+    text = re.sub(r"\nwriteInterval\s+\d+;", f"\nwriteInterval {end};", text, count=1)
+    path.write_text(text)
 
 
 def _tail_mean(coeffs: dict, name: str, window: slice) -> float | None:

@@ -170,12 +170,30 @@ def test_readers(tmp_path):
     )
     coeffs = read_force_coeffs(tmp_path)
     assert coeffs["Cl"].tolist() == [0.5, 0.71] and coeffs["Time"][-1] == 2
+    # a run continued from iteration 2 writes a second table; they are joined in time order
+    more = tmp_path / "postProcessing" / "forceCoeffs" / "2"
+    more.mkdir()
+    (more / "coefficient.dat").write_text(
+        "# Time Cd Cd(f) Cd(r) Cl Cl(f) Cl(r)\n3 0.011 0 0 0.72 0 0\n"
+    )
+    assert read_force_coeffs(tmp_path)["Time"].tolist() == [1, 2, 3]
 
     log = "Time = 1\nSolving for Ux, Initial residual = 0.5, Final\nTime = 2\n" + (
         "smoothSolver:  Solving for Ux, Initial residual = 1e-05, Final residual = 1e-7\n"
         "GAMG:  Solving for p, Initial residual = 0.002, Final residual = 1e-5\n"
     )
     assert final_residuals(log) == {"Ux": 1e-05, "p": 0.002}
+
+
+def test_settled_compares_window_means_and_tolerates_a_wobble():
+    runner = OpenFoamRunner(average_window=100)
+    t = np.arange(1, 601)
+    wobble = 0.2 + 0.03 * np.sin(2 * np.pi * t / 50)  # steady mean, periodic wobble
+    settled, stats = runner._settled({"Cl": wobble, "Cd": np.full(600, 0.01)})
+    assert settled and stats["cl_oscillation"] > 0.05
+    creeping = 0.2 + 1e-4 * t  # still climbing: windows differ by 0.01
+    assert not runner._settled({"Cl": creeping, "Cd": np.full(600, 0.01)})[0]
+    assert not runner._settled({"Cl": wobble[:150], "Cd": np.full(150, 0.01)})[0]
 
 
 def test_check_mesh_report():
@@ -198,7 +216,7 @@ def test_check_mesh_report():
 # --- the worker -------------------------------------------------------------------------------
 class FakeRunner:
     def __init__(self, cl, cd, converged=True):
-        self.out = SolverRun(cl, cd, converged, None, {"iterations": 900, "cl_spread": 0.001})
+        self.out = SolverRun(cl, cd, converged, None, {"iterations": 900, "cl_drift": 0.001})
         self.calls = []
 
     def run(self, foil, aoa_deg, u_inf, *, fields_dir=None):
@@ -275,7 +293,10 @@ def test_openfoam_coarse_case_runs_and_gives_plausible_forces(tmp_path):
         prefix=os.environ.get("OPENFOAM_PREFIX", ""),
         procs=1,
         level=LEVELS["coarse"],
-        iterations=400,
+        iterations=600,
+        first_segment=300,
+        segment=300,
+        average_window=100,
         work_dir=Path(os.environ.get("OPENFOAM_TEST_DIR", tmp_path)),
     )
     run = runner.run(parse_naca("NACA 2412"), 4.0, 50.0, fields_dir=tmp_path / "fields")
@@ -284,3 +305,5 @@ def test_openfoam_coarse_case_runs_and_gives_plausible_forces(tmp_path):
     assert 0.005 < run.cd < 0.03
     assert run.meta["mesh"]["max_non_orthogonality"] < 60
     assert run.fields_path and (tmp_path / "fields" / run.fields_path).exists()
+    # 300 iterations is too few to settle on any mesh, so the run was continued once
+    assert run.meta["iterations"] > 300

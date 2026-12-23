@@ -66,7 +66,10 @@ def write_case(
     iterations: int,
     procs: int = 1,
 ) -> dict:
-    """Write mesh, fields, models and controls. Returns the mesh info plus the inflow values."""
+    """Write mesh, fields, models and controls. Returns the mesh info plus the inflow values.
+
+    `iterations` is the first endTime; the runner raises it to continue a run (startFrom
+    latestTime). Fields are written at endTime only."""
     flow = inflow(u_inf, aoa_deg)
     for sub in ("0", "constant", "system"):
         (directory / sub).mkdir(parents=True, exist_ok=True)
@@ -143,7 +146,7 @@ def _control_dict(flow: dict, u_inf: float, iterations: int) -> str:
         HEADER.format(note="", cls="dictionary", obj="controlDict")
         + f"""
 application simpleFoam;
-startFrom startTime;
+startFrom latestTime;
 startTime 0;
 stopAt endTime;
 endTime {iterations};
@@ -188,26 +191,6 @@ functions
         rho rhoInf;
         rhoInf 1;
         CofR (0.25 0 0);
-    }}
-    // Stop once lift has settled: the running average of Cl over the last 200 iterations
-    // changes by less than 5e-4 (relative). The cap is endTime.
-    converged
-    {{
-        type runTimeControl;
-        libs ("libutilityFunctionObjects.so");
-        conditions
-        {{
-            lift
-            {{
-                type average;
-                functionObject forceCoeffs;
-                fields (Cl);
-                tolerance 5e-4;
-                window 200;
-                windowType approximate;
-            }}
-        }}
-        satisfiedAction end;
     }}
     yPlus
     {{

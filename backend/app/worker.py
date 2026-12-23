@@ -66,7 +66,7 @@ class OpenFoamSolver:
         if not run.converged:
             raise RuntimeError(
                 f"simpleFoam did not settle in {run.meta['iterations']} iterations "
-                f"(Cl still moving by {run.meta['cl_spread']:.3f}); no result stored."
+                f"(mean Cl still moving by {run.meta['cl_drift']:.3f}); no result stored."
             )
         return Result(
             source="openfoam", cl=run.cl, cd=run.cd, fields_path=run.fields_path, meta=run.meta
