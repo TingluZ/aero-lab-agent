@@ -102,6 +102,54 @@ class SageLayer:
 
 
 @dataclass
+class SurfaceEncoder:
+    """The optional airfoil-shape context (airfrans-fno-gnn `models/gnn.py`, SurfaceEncoder).
+
+    Its inputs are the surface points' standardised (x, y, nx, ny), standardised again with
+    surface-only statistics (in_mean, in_std, stored in the checkpoint: the training normaliser
+    leaves the surface normals at about +-20). A Linear-ReLU-Linear MLP maps each surface point to
+    `dim` numbers; mean- and max-pooling over the surface give one 2*dim vector, which a
+    LayerNorm brings to unit scale. Every node then gets that same vector next to its own
+    features, so every node "sees" the whole airfoil, which 4 k-NN hops alone can't give it.
+    """
+
+    COLS = [0, 1, 5, 6]  # x, y, nx, ny in the 7 features
+    in_mean: np.ndarray  # (4,)
+    in_std: np.ndarray  # (4,)
+    w1: np.ndarray  # (dim, 4)
+    b1: np.ndarray  # (dim,)
+    w2: np.ndarray  # (dim, dim)
+    b2: np.ndarray  # (dim,)
+    ln_w: np.ndarray  # (2*dim,)
+    ln_b: np.ndarray  # (2*dim,)
+    eps: float = 1e-5  # torch.nn.LayerNorm's default
+
+    @classmethod
+    def from_state(cls, state: dict) -> "SurfaceEncoder":
+        def f32(key):
+            return np.asarray(state[f"encoder.{key}"], np.float32)
+
+        return cls(
+            in_mean=f32("in_mean"),
+            in_std=f32("in_std"),
+            w1=f32("mlp.0.weight"),
+            b1=f32("mlp.0.bias"),
+            w2=f32("mlp.2.weight"),
+            b2=f32("mlp.2.bias"),
+            ln_w=f32("norm.weight"),
+            ln_b=f32("norm.bias"),
+        )
+
+    def __call__(self, x: np.ndarray, surface: np.ndarray) -> np.ndarray:
+        """Standardised features (N, 7) + surface mask (N,) -> context vector (2*dim,)."""
+        s = (x[surface][:, self.COLS] - self.in_mean) / self.in_std
+        h = np.maximum(s @ self.w1.T + self.b1, 0) @ self.w2.T + self.b2
+        v = np.concatenate([h.mean(axis=0), h.max(axis=0)])
+        v = (v - v.mean()) / np.sqrt(v.var() + self.eps)  # LayerNorm: biased variance, as torch
+        return (v * self.ln_w + self.ln_b).astype(np.float32)
+
+
+@dataclass
 class GnnModel:
     layers: list[SageLayer]
     k_neighbors: int
@@ -110,6 +158,7 @@ class GnnModel:
     y_mean: np.ndarray
     y_std: np.ndarray
     run_name: str = "gnn"
+    encoder: SurfaceEncoder | None = None
 
     @classmethod
     def from_state(cls, state: dict, train_cfg: dict, normaliser: dict) -> "GnnModel":
@@ -132,27 +181,42 @@ class GnnModel:
             y_mean=np.asarray(normaliser["y_mean"], np.float64),
             y_std=np.asarray(normaliser["y_std"], np.float64),
             run_name=_run_name(train_cfg),
+            encoder=SurfaceEncoder.from_state(state) if train_cfg.get("global_context") else None,
         )
 
-    def forward(self, x: np.ndarray, mean_adj: sparse.csr_matrix) -> np.ndarray:
-        """Standardised features (N, 7) -> standardised targets (N, 4)."""
+    def forward(
+        self, x: np.ndarray, mean_adj: sparse.csr_matrix, surface: np.ndarray | None = None
+    ) -> np.ndarray:
+        """Standardised features (N, 7) -> standardised targets (N, 4).
+
+        surface: (N,) bool, which points lie on the airfoil; needed only with the shape context.
+        """
         h = x.astype(np.float32)
+        if self.encoder is not None:
+            if surface is None:
+                raise ValueError("this model has a shape context: pass the surface mask")
+            context = self.encoder(h, np.asarray(surface, bool))
+            h = np.concatenate([h, np.broadcast_to(context, (len(h), len(context)))], axis=1)
         for i, layer in enumerate(self.layers):
             h = (mean_adj @ h) @ layer.w_l.T + layer.b_l + h @ layer.w_r.T
             if i < len(self.layers) - 1:
                 h = np.maximum(h, 0)
         return h
 
-    def predict(self, features: np.ndarray, mean_adj: sparse.csr_matrix) -> np.ndarray:
+    def predict(
+        self, features: np.ndarray, mean_adj: sparse.csr_matrix, surface: np.ndarray | None = None
+    ) -> np.ndarray:
         """Raw features (N, 7) -> (N, 4) [vx, vy, p, nut] in physical units."""
         x = (features - self.x_mean) / self.x_std
-        return self.forward(x, mean_adj).astype(np.float64) * self.y_std + self.y_mean
+        return self.forward(x, mean_adj, surface).astype(np.float64) * self.y_std + self.y_mean
 
 
 def _run_name(cfg: dict) -> str:
     return (
         f"gnn_h{cfg.get('hidden_channels')}_l{cfg.get('n_layers')}_k{cfg.get('k_neighbors')}"
-        f"_s{cfg.get('seed')}"
+        + (f"_gc{cfg['global_context']}" if cfg.get("global_context") else "")
+        + f"_s{cfg.get('seed')}"
+        + (f"_sw{cfg['surface_weight']:g}" if cfg.get("surface_weight") else "")
     )
 
 

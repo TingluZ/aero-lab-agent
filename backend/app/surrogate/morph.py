@@ -166,6 +166,7 @@ def morph(template: TemplateCase, target: NacaAirfoil) -> PointCloud:
 
     normals = np.zeros_like(pos)
     normals[surface] = template_normal_sign(template, src, u) * dst.outward_at(u[surface])
+    set_trailing_edge_normal(pos, normals, surface, u, dst)
 
     surface_err = float(np.max(dist[template.surface])) if template.surface.any() else 0.0
     return PointCloud(
@@ -183,6 +184,21 @@ def morph(template: TemplateCase, target: NacaAirfoil) -> PointCloud:
             "max_surface_shift": float(np.max(np.linalg.norm(src.pts - dst.pts, axis=1))),
         },
     )
+
+
+def set_trailing_edge_normal(pos, normals, surface, u, outline: Outline) -> None:
+    """AirfRANS's normal at the sharp trailing edge is the bisector of its two neighbours'
+    (checked on all 17 exported templates, to 1e-3); the outline's own normal there is
+    one-sided, e.g. (-0.13, -0.99) where AirfRANS has (-1.00, 0.02). It is one point, but a
+    GNN with a shape context max-pools over the surface, so that one point moved the context
+    vector by ~20% and doubled the Cl error on morphed meshes. In place."""
+    idx = np.flatnonzero(surface)
+    if len(idx) < 3:
+        return
+    order = idx[np.argsort(u[idx], kind="stable")]
+    k = int(np.argmin(np.linalg.norm(pos[order] - outline.pts[0], axis=1)))
+    bisector = normals[order[k - 1]] + normals[order[(k + 1) % len(order)]]
+    normals[order[k]] = bisector / np.linalg.norm(bisector)
 
 
 def template_normal_sign(template: TemplateCase, outline: Outline, u: np.ndarray) -> float:
