@@ -54,6 +54,22 @@ def test_numpy_sage_matches_pytorch_geometric():
     np.testing.assert_allclose(out, ref["output"], atol=1e-5)
 
 
+def test_numpy_shape_context_matches_pytorch():
+    """tests/data/tiny_gnn_gc.pt: airfrans-fno-gnn's GNN with the surface-shape encoder
+    (global_context=16, non-trivial input stats and LayerNorm affine), outputs written by
+    PyTorch 2.8 + PyG 2.6.1 on an ellipse 'airfoil' with normals at their real (~+-20) scale."""
+    ckpt = load_torch_checkpoint(DATA / "tiny_gnn_gc.pt")
+    ref = np.load(DATA / "sage_gc_reference.npz")
+    identity = dict(x_mean=np.zeros(7), x_std=np.ones(7), y_mean=np.zeros(4), y_std=np.ones(4))
+    model = GnnModel.from_state(ckpt["model"], ckpt["train_cfg"], identity)
+    assert model.encoder is not None
+    adj = knn_mean_adjacency(ref["pos"], model.k_neighbors)
+    out = model.forward(ref["features"], adj, ref["surface"])
+    np.testing.assert_allclose(out, ref["output"], atol=1e-5)
+    with pytest.raises(ValueError, match="surface"):
+        model.forward(ref["features"], adj)
+
+
 def test_checkpoint_reader_refuses_code(tmp_path):
     """A model file is a pickle; one that names anything but tensors must not load."""
 
@@ -94,6 +110,21 @@ def test_morph_onto_the_same_airfoil_changes_nothing(templates):
     cloud = morph(t, parse_naca("NACA 2412"))
     assert cloud.meta["dropped_inside"] == 0
     np.testing.assert_allclose(cloud.pos, t.pos, atol=1e-6)
+
+
+@pytest.mark.parametrize("code", ["NACA 0012", "NACA 6409"])
+def test_morph_trailing_edge_normal_is_the_bisector(templates, code):
+    """AirfRANS's normal at the sharp trailing edge bisects its two neighbours' (pointing
+    along the chord into the airfoil), not the one-sided outline normal. A GNN with a shape
+    context max-pools over the surface, so this single point moved its Cl by up to ~0.4."""
+    cloud = morph(templates[1], parse_naca(code))
+    idx = np.flatnonzero(cloud.surface)
+    order = idx[np.argsort(cloud.surface_u[idx], kind="stable")]
+    k = int(np.argmin(np.linalg.norm(cloud.pos[order] - [1.0, 0.0], axis=1)))
+    te, prev, nxt = (cloud.normals[order[j % len(order)]] for j in (k, k - 1, k + 1))
+    bisector = (prev + nxt) / np.linalg.norm(prev + nxt)
+    np.testing.assert_allclose(te, bisector, atol=1e-9)
+    assert te[0] < -0.9  # along the chord, into the airfoil
 
 
 @pytest.mark.parametrize("code", ["NACA 0006", "NACA 6420", "NACA 23012", "NACA 44112"])

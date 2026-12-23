@@ -2,6 +2,25 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-23 · The forces-v2 GNN
+
+**Built**
+- `gnn.py`: `SurfaceEncoder`, the retrained model's shape context in NumPy (input standardisation,
+  MLP, mean/max pooling, LayerNorm); `forward`/`predict` take the surface mask. Loads only when the
+  checkpoint has one, so the old model still runs. Decision 0016.
+- `predictor.py` and `scripts/validate_gnn.py` pass the surface mask.
+- `morph.py`: the trailing-edge normal is its neighbours' bisector, as in AirfRANS. One point,
+  but the shape context max-pools over the surface: it had doubled the Cl error on morphed meshes.
+- `fetch_gnn_artifacts.py` defaults to the Hub's `forces-v2` branch.
+
+**Checked**: 124 tests pass (new: NumPy encoder vs PyTorch to 1e-5; trailing-edge normal, which
+fails without the fix), ruff clean. On the real model (docs/validation/2026-12-23-forces-v2-vs-cfd.md):
+mean |Cl error| 0.094 (was 0.246; thin-airfoil 0.063), morphed meshes 0.106 = original meshes;
+mean |Cd error| 0.0154 (was 0.0708), still 7/20 negative Cd. Template Cl spread now 0.01-0.04.
+
+**Next**: seed members (`members/`) as the gate's ensemble signal, then recalibrate the gate's
+thresholds for this model. Drag waits on airfrans-fno-gnn.
+
 ## 2026-12-18 · Phase 2: GNN surrogate and trust gate
 
 **Built**

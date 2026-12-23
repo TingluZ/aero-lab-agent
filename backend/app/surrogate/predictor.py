@@ -196,7 +196,7 @@ class GnnPredictor:
             prep = self._prepared(template, foil, model.k_neighbors, grid=(i == 0))
             c = prep.cloud
             y = model.predict(
-                node_features(c.pos, c.sdf, c.normals, aoa, case.u_inf), prep.adjacency
+                node_features(c.pos, c.sdf, c.normals, aoa, case.u_inf), prep.adjacency, c.surface
             )
             coeffs = integrate(
                 c.pos, c.sdf, c.surface_order, y[:, :2], y[:, 2], case.aoa_deg, case.u_inf

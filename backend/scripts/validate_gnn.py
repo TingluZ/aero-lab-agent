@@ -33,10 +33,11 @@ from app.surrogate.predictor import ThinAirfoilPredictor
 ROOT = Path(__file__).resolve().parents[1] / "artifacts" / "airfrans-gnn"
 
 
-def run(model, pos, sdf, normals, order, aoa, u):
+def run(model, pos, sdf, normals, surface, order, aoa, u):
     y = model.predict(
         node_features(pos, sdf, normals, math.radians(aoa), u),
         knn_mean_adjacency(pos, model.k_neighbors),
+        surface,
     )
     return y, integrate(pos, sdf, order, y[:, :2], y[:, 2], aoa, u)
 
@@ -60,11 +61,11 @@ def main() -> None:
         idx = np.flatnonzero(t.surface)
         order = idx[np.argsort(outline.foot(t.pos[idx])[0])]
         cfd = integrate(t.pos, t.sdf, order, t.truth[:, :2], t.truth[:, 2], aoa, u)
-        y, gnn = run(model, t.pos, t.sdf, t.normals, order, aoa, u)
+        y, gnn = run(model, t.pos, t.sdf, t.normals, t.surface, order, aoa, u)
         morphed = float("nan")
         if template_fits(t):
             c = morph(t, foil)
-            morphed = run(model, c.pos, c.sdf, c.normals, c.surface_order, aoa, u)[1].cl
+            morphed = run(model, c.pos, c.sdf, c.normals, c.surface, c.surface_order, aoa, u)[1].cl
         # thin-airfoil baseline, on the exact (non-integer) AirfRANS parameters
         cl_theory = 2 * math.pi * (math.radians(aoa) - ThinAirfoilPredictor.zero_lift_angle(foil))
         cd_theory = 2 * 0.074 * (u / NU) ** -0.2 * (1 + 2 * foil.t + 100 * foil.t**4)

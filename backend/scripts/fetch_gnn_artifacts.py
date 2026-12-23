@@ -1,7 +1,7 @@
 """Download the GNN's serving artifacts from the Hugging Face model repo.
 
     cd backend
-    uv run python scripts/fetch_gnn_artifacts.py                 # -> artifacts/airfrans-gnn
+    uv run python scripts/fetch_gnn_artifacts.py   # forces-v2 branch -> artifacts/airfrans-gnn
     uv run python scripts/fetch_gnn_artifacts.py --repo tingluzhang/airfrans-gnn --out DIR
 
 The repo is public, so no token is needed. It holds what airfrans-fno-gnn's
@@ -27,7 +27,12 @@ def get(url: str) -> bytes:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", default="tingluzhang/airfrans-gnn")
-    parser.add_argument("--revision", default="main")
+    parser.add_argument(
+        "--revision",
+        default="forces-v2",
+        help="Hub branch: forces-v2 (default) is the model trained for lift and drag; "
+        "main is the original one",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
 
