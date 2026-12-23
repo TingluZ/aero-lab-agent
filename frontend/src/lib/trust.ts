@@ -49,3 +49,11 @@ export function coeff(
   if (key === 'l_over_d') return r.cd > 0 ? r.l_over_d : null
   return r[key]
 }
+
+/** Why this case's Cd (and so L/D) shouldn't be relied on, or null when it is validated or
+ *  a CFD result exists. Cases stored before the drag flag have none, so they show no note. */
+export function dragNote(c: Case): string | null {
+  if (c.results.some((r) => CFD_SOURCES.includes(r.source))) return null
+  const d = c.trust?.drag
+  return d && !d.validated ? (d.detail ?? 'Drag is not validated.') : null
+}

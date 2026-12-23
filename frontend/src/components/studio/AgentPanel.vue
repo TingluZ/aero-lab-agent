@@ -46,8 +46,18 @@
                 <td>{{ r.airfoil.replace('NACA ', '') }}</td>
                 <td>{{ r.aoa_deg }}°</td>
                 <td>{{ fmt(r.cl, 3) }}</td>
-                <td>{{ fmt(r.cd, 4) }}</td>
-                <td>{{ fmt(coeff(r, 'l_over_d'), 1) }}</td>
+                <td
+                  :class="{ unverified: r.drag_validated === false }"
+                  :title="r.drag_note ?? undefined"
+                >
+                  {{ fmt(r.cd, 4) }}
+                </td>
+                <td
+                  :class="{ unverified: r.drag_validated === false }"
+                  :title="r.drag_note ?? undefined"
+                >
+                  {{ fmt(coeff(r, 'l_over_d'), 1) }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -148,6 +158,13 @@ watch(
 </script>
 
 <style scoped>
+/* drag not validated: muted, dotted underline, the note on hover */
+td.unverified {
+  opacity: 0.6;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
 .agent {
   display: flex;
   flex-direction: column;

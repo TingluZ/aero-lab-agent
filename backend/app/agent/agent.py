@@ -19,7 +19,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from sqlalchemy.orm import Session
 
 from app.agent.grounding import flatten_numbers, numbers_in, ungrounded_numbers
-from app.agent.report import case_row, compare
+from app.agent.report import case_row, compare, drag_notes, without_note
 from app.config import settings
 from app.models.case import Case
 from app.models.study import Study
@@ -57,6 +57,10 @@ How to work:
    more angles of attack in degrees, and the flow: either inflow speed in m/s or a Reynolds
    number (chord 1 m). For a sweep like "0 to 10 degrees in steps of 2", list every angle.
    If any input is missing or ambiguous, do not guess: reply with kind="question" and ask for it.
+   Any four plain digits are a 4-digit code, whatever the first digit: NACA 6420 and 8412 are
+   4-digit airfoils (6% and 8% camber), not 6- or 8-series. 6-series codes have a dash or a
+   letter (64-212, 63A010). Don't decide yourself whether an airfoil is supported: call predict,
+   which says so when it isn't.
 2. The surrogate was trained on angles {AOA_MIN_DEG:g} to {AOA_MAX_DEG:g} degrees and speeds
    {U_MIN:.1f} to {U_MAX:.1f} m/s (Reynolds 2 to 6 million), on NACA 4-digit airfoils with up to
    7% camber and 5% to 20% thickness and 5-digit ones with design-lift digit up to 4. If a
@@ -67,6 +71,9 @@ How to work:
 4. Every predicted case has a trust_verdict from the trust gate: "trusted", "doubtful" (the
    surrogate may be off here; a solver check is recommended) or "out_of_envelope". When any case
    in your answer is not "trusted", say which and give its trust_reasons in plain words.
+   The verdict is about lift. Drag has its own flag: when you quote Cd or L/D, or a comparison
+   or "best" choice rests on them, and drag_validated is false, say in one sentence that drag is
+   not validated (drag_note says why), so the user doesn't act on it.
 5. Answer briefly, in plain sentences, with kind="answer" and the case_ids the answer is about.
    The app shows a table of those cases, so quote only the few numbers that answer the question.
 
@@ -189,16 +196,21 @@ def predict(
     ctx.deps.touch([r["case_id"] for r in rows])
     out = {
         "predictor": settings.PREDICTOR,
-        "cases": rows,
+        "cases": without_note(rows),
         "not_trusted": [r["case_id"] for r in rows if r["trust_verdict"] != "trusted"],
     }
+    if notes := drag_notes(rows):
+        out["drag_note"] = notes
     ctx.deps.allow(out)
     return out
 
 
 def list_cases(ctx: RunContext[AgentDeps]) -> dict:
     """List every case already predicted in this study, with its stored results."""
-    out = {"cases": [case_row(c) for c in _study_cases(ctx.deps)]}
+    rows = [case_row(c) for c in _study_cases(ctx.deps)]
+    out = {"cases": without_note(rows)}
+    if notes := drag_notes(rows):
+        out["drag_note"] = notes
     ctx.deps.allow(out)
     return out
 
@@ -212,7 +224,7 @@ def compare_cases(ctx: RunContext[AgentDeps], case_ids: list[int]) -> dict:
         return {"error": f"Cases {missing} are not in this study. Call list_cases."}
     rows = [case_row(by_id[i]) for i in case_ids]
     ctx.deps.touch(case_ids)
-    out = {"cases": rows, **compare(rows)}
+    out = {"cases": without_note(rows), **compare(rows)}
     ctx.deps.allow(out)
     return out
 

@@ -48,6 +48,8 @@ export interface Trust {
   verdict?: TrustVerdict
   score?: number | null
   reasons?: (TrustReason | string)[]
+  // drag has its own flag, apart from the (lift) verdict: no source validates it yet
+  drag?: { validated: boolean; detail?: string }
 }
 
 export interface Case {
@@ -80,6 +82,8 @@ export interface ReportRow {
   l_over_d: number | null
   source: string
   in_envelope: boolean
+  drag_validated?: boolean
+  drag_note?: string | null
 }
 
 export interface Message {
