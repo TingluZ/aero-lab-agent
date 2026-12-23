@@ -1,0 +1,16 @@
+# The solver worker: OpenCFD's OpenFOAM image plus the app's Python environment.
+# docker compose builds it for the `worker` service; the API image (Dockerfile) has no OpenFOAM.
+# The base image is multi-arch (amd64 and arm64, so it runs natively on Apple silicon).
+FROM opencfd/openfoam-run:2606
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/python \
+    PATH="/app/.venv/bin:$PATH" \
+    SOLVER=openfoam OPENFOAM_BASHRC=/usr/lib/openfoam/openfoam2606/etc/bashrc
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --python 3.12
+COPY . .
+# The image's entry point sets up an interactive OpenFOAM shell; the worker sources the
+# bashrc itself for each command (app/cfd/openfoam.py).
+ENTRYPOINT []
+CMD ["python", "-m", "app.worker"]

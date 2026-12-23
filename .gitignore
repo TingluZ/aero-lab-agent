@@ -50,3 +50,4 @@ CLAUDE.local.md
 # GNN model files (scripts/fetch_gnn_artifacts.py) and predicted fields
 backend/artifacts/
 backend/fields/
+backend/cfd-runs/

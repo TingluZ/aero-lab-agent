@@ -33,11 +33,15 @@ services:
       db: {condition: service_healthy}
 
   worker:
-    build: ./backend
-    command: ["python", "-m", "app.worker"]
+    # OpenFOAM solver checks (phase 3): the OpenCFD image plus the app (Dockerfile.worker).
+    build: {context: ./backend, dockerfile: Dockerfile.worker}
     env_file: *backend-env-file
-    environment: *backend-env
+    environment:
+      DATABASE_URL: postgresql+psycopg://aero:aero@db:5432/aero_lab
+      SOLVER: openfoam
+      OPENFOAM_PROCS: ${OPENFOAM_PROCS:-4}   # MPI ranks per run; raise on a bigger machine
     volumes: *backend-volumes
+    shm_size: 1gb   # Open MPI uses shared memory between ranks
     depends_on:
       api: {condition: service_started}   # api applies the migrations
 
