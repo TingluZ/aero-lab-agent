@@ -1,6 +1,7 @@
 """Numbers the user sees are computed here, from stored results, never by the LLM.
 
-`case_row` turns one stored case into a flat row (Cl, Cd, L/D, Reynolds number, trust).
+`case_row` turns one stored case into a flat row (Cl, Cd, L/D, Reynolds number, trust, and
+whether its drag is validated).
 `compare` derives everything a comparison needs (differences, best L/D, lift slope), so when
 the agent says "4412 gives 0.21 more lift", 0.21 was subtracted by this code, not by the model.
 """
@@ -39,12 +40,27 @@ def trust_summary(trust: dict) -> dict:
         if not (isinstance(r, dict) and r.get("passed"))
     ]
     in_envelope = bool(trust.get("in_envelope", False))
+    drag = trust.get("drag", {})
     return {
         "in_envelope": in_envelope,
         "trust_verdict": trust.get("verdict", "trusted" if in_envelope else "out_of_envelope"),
         "trust_score": trust.get("score"),
         "trust_reasons": failed,
+        # the verdict is about lift; drag has its own flag (no source validates it yet)
+        "drag_validated": bool(drag.get("validated", False)),
+        "drag_note": drag.get("detail"),
     }
+
+
+def drag_notes(rows: list[dict]) -> list[str]:
+    return sorted(
+        {r["drag_note"] for r in rows if not r.get("drag_validated") and r.get("drag_note")}
+    )
+
+
+def without_note(rows: list[dict]) -> list[dict]:
+    """Rows for the LLM: the drag note goes once per tool result (drag_notes), not per row."""
+    return [{k: v for k, v in r.items() if k != "drag_note"} for r in rows]
 
 
 def compare(rows: list[dict]) -> dict:
@@ -85,4 +101,7 @@ def compare(rows: list[dict]) -> dict:
                 diff[f"{key}_b_minus_a"] = vb - va
                 diff[f"{key}_change_pct"] = (vb - va) / abs(va) * 100 if va else None
             differences.append(diff)
-    return {"per_airfoil": summary, "differences": differences}
+    out = {"per_airfoil": summary, "differences": differences}
+    if notes := drag_notes(rows):  # best L/D and Cd differences rest on drag: say so next to them
+        out["drag_note"] = notes
+    return out

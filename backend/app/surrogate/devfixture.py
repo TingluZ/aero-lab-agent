@@ -58,6 +58,13 @@ def make_dev_artifacts(root) -> Path:
     root = Path(root)
     (root / "cases").mkdir(parents=True, exist_ok=True)
     shutil.copy(TINY_WEIGHTS, root / "model.pt")
+    # a "seed ensemble" of the same random weights: exercises the plumbing, spread 0
+    (root / "members").mkdir(exist_ok=True)
+    for i in range(3):
+        shutil.copy(TINY_WEIGHTS, root / "members" / f"{i}.pt")
+    (root / "members.json").write_text(
+        json.dumps([{"file": f"members/{i}.pt", "seed": 42 + i} for i in range(3)], indent=2)
+    )
     np.savez(
         root / "normaliser.npz",
         x_mean=np.array([0.5, 0.0, 60.0, 5.0, 0.5, 0.0, 0.0]),

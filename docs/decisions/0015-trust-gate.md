@@ -1,6 +1,7 @@
 # 15. Trust gate: hard limits, then soft signals
 
-Date: 2026-12-18 · Status: accepted; thresholds provisional until Phase 3 calibration
+Date: 2026-12-18 · Status: accepted; thresholds provisional until Phase 3 calibration. Ensemble, physics and drag
+changed by decision 0017
 
 **Context.** The design doc's core idea: answer with the surrogate when it can be trusted, and
 escalate to the solver when it can't. Each case needs a verdict and the reasons for it.

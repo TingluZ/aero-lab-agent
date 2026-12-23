@@ -28,6 +28,7 @@ from app.surrogate.gnn import (
     TemplateCase,
     knn_mean_adjacency,
     load_manifest,
+    load_members,
     load_model,
     load_template,
     node_features,
@@ -100,6 +101,15 @@ class ThinAirfoilPredictor:
         return float(-np.trapezoid(integrand, theta) / math.pi)
 
 
+# Why drag isn't trusted (airfrans-fno-gnn docs/retrain-for-forces.md, decision 0017). No digits
+# on purpose: the agent may quote this, and its answers may only hold numbers from tools.
+GNN_DRAG_NOTE = (
+    "Drag from the GNN is not validated: on the AirfRANS test airfoils its Cd error is about as "
+    "large as Cd itself, it can come out negative, and it ranks airfoils in the wrong order. "
+    "Lift is usable; treat Cd and L/D as unverified until a solver run checks them."
+)
+
+
 class GnnArtifactsMissing(RuntimeError):
     pass
 
@@ -115,10 +125,13 @@ class _Prepared:
 
 
 class GnnPredictor:
-    """GraphSAGE on a morphed AirfRANS mesh, run on N_MEMBERS templates.
+    """GraphSAGE on a morphed AirfRANS mesh: a seed ensemble on one mesh, one model on N_MEMBERS.
 
-    The member whose template airfoil is most like the request is the answer (its mesh needs
-    the smallest morph); the others only feed the trust gate's disagreement check.
+    The mesh morphed from the template airfoil most like the request (the smallest morph) carries
+    the answer. When the export has a seed ensemble (`members/`), every seed runs on that mesh and
+    the answer is the mean of their fields; how much the seeds disagree on Cl is the trust gate's
+    main warning signal. model.pt also runs on the meshes from the next templates, to check
+    that the answer doesn't depend on the mesh.
     """
 
     name = "gnn"
@@ -137,7 +150,7 @@ class GnnPredictor:
         self.fields_dir = Path(fields_dir or settings.FIELDS_DIR)
 
     # --- loading ------------------------------------------------------------------------------
-    def _artifacts(self) -> tuple[GnnModel, list[TemplateCase], str]:
+    def _artifacts(self) -> tuple[GnnModel, list[GnnModel], list[TemplateCase], str]:
         with self._lock:
             if self.root not in self._loaded:
                 if not (self.root / "model.pt").exists():
@@ -146,10 +159,13 @@ class GnnPredictor:
                         "`uv run python scripts/fetch_gnn_artifacts.py` (see README)."
                     )
                 model = load_model(self.root)
+                seeds = load_members(self.root)
                 templates = [load_template(self.root, e) for e in load_manifest(self.root)]
                 templates = [t for t in templates if template_fits(t)]
                 version = "fixture" if (self.root / "FIXTURE").exists() else model.run_name
-                self._loaded[self.root] = (model, templates, version)
+                if seeds:
+                    version = f"{version} + {len(seeds)} seeds"
+                self._loaded[self.root] = (model, seeds, templates, version)
             return self._loaded[self.root]
 
     def _prepared(self, template: TemplateCase, foil: NacaAirfoil, k: int, grid: bool):
@@ -185,23 +201,41 @@ class GnnPredictor:
         return [templates[i] for i in order[: self.N_MEMBERS]]
 
     # --- prediction ---------------------------------------------------------------------------
-    def predict(self, case: CaseInput) -> Prediction:
+    def predict(self, case: CaseInput, foil: NacaAirfoil | None = None) -> Prediction:
+        """foil: only for validation on AirfRANS cases, whose NACA parameters aren't integers
+        (scripts/validate_gnn.py); the app always parses case.airfoil."""
         start = time.perf_counter()
-        foil = parse_naca(case.airfoil)
-        model, templates, version = self._artifacts()
+        foil = foil or parse_naca(case.airfoil)
+        model, seeds, templates, version = self._artifacts()
         aoa = math.radians(case.aoa_deg)
 
-        outputs = []
-        for i, template in enumerate(self.members(foil, templates)):
-            prep = self._prepared(template, foil, model.k_neighbors, grid=(i == 0))
+        def run(m: GnnModel, prep: _Prepared) -> np.ndarray:
             c = prep.cloud
-            y = model.predict(
+            return m.predict(
                 node_features(c.pos, c.sdf, c.normals, aoa, case.u_inf), prep.adjacency, c.surface
             )
-            coeffs = integrate(
+
+        def coefficients(prep: _Prepared, y: np.ndarray):
+            c = prep.cloud
+            return integrate(
                 c.pos, c.sdf, c.surface_order, y[:, :2], y[:, 2], case.aoa_deg, case.u_inf
             )
-            outputs.append((template, prep, y, coeffs))
+
+        outputs = []  # model.pt on each template's mesh: the mesh check
+        for i, template in enumerate(self.members(foil, templates)):
+            prep = self._prepared(template, foil, model.k_neighbors, grid=(i == 0))
+            y = run(model, prep)
+            outputs.append((template, prep, y, coefficients(prep, y)))
+
+        seed_cl, single_cl = [], float(outputs[0][3].cl)
+        if seeds:
+            # the answer: mean of the seeds' fields on the first mesh. Forces are linear in the
+            # fields, so its Cl is also the mean of the seeds' Cl.
+            prep = outputs[0][1]
+            ys = [run(m, prep) for m in seeds]
+            seed_cl = [float(coefficients(prep, y).cl) for y in ys]
+            y = np.mean(ys, axis=0)
+            outputs[0] = (outputs[0][0], prep, y, coefficients(prep, y))
 
         template, prep, y, coeffs = outputs[0]
         c = prep.cloud
@@ -228,7 +262,11 @@ class GnnPredictor:
             }
             for t, p, _, k in outputs
         ]
-        theory = ThinAirfoilPredictor().predict(case)
+        if seeds:  # members[0] now holds the ensemble's answer; keep model.pt's for the mesh check
+            members[0]["cl_single_model"] = single_cl
+        cl_theory = (
+            2 * math.pi * (math.radians(case.aoa_deg) - ThinAirfoilPredictor.zero_lift_angle(foil))
+        )
         return Prediction(
             cl=float(coeffs.cl),
             cd=float(coeffs.cd),
@@ -240,16 +278,19 @@ class GnnPredictor:
                 "coefficients": coeffs.to_dict(),
                 "mesh": c.meta,
                 "members": members,
+                "seed_cl": seed_cl,
                 "latency_ms": (time.perf_counter() - start) * 1e3,
-                "caveat": "friction drag is estimated from near-wall points",
+                "caveat": "drag is not validated: see the trust gate's drag note",
             },
             signals={
-                "cl_members": [m["cl"] for m in members],
+                "cl_seeds": seed_cl,
+                "cl_meshes": [m.get("cl_single_model", m["cl"]) for m in members],
                 "wall_slip": wall_slip,
                 "freestream_error": freestream,
                 "cd": float(coeffs.cd),
                 "cl": float(coeffs.cl),
-                "cl_theory": float(theory.cl),
+                "cl_theory": float(cl_theory),
+                "drag_note": GNN_DRAG_NOTE,
             },
         )
 

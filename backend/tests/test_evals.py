@@ -41,6 +41,8 @@ def oracle(case: dict):
     text = "Done." if expect["kind"] == "answer" else "Which one?"
     if expect.get("flags_trust"):
         text = "Done, but this result is doubtful: a solver check is recommended."
+    if expect.get("flags_drag"):
+        text += " Drag is not validated, so treat Cd and L/D as unverified."
     steps.append(reply(expect["kind"], text))
     return scripted_model(steps)
 
@@ -72,7 +74,7 @@ def test_invented_number_fails_grounding():
         + [reply("answer", "Cl is 0.98765.")] * 3
     )
     result = run_case(case, model)
-    assert result.checks == {"kind": False, "grounded": False, "parse": True}
+    assert result.checks == {"kind": False, "grounded": False, "parse": True, "drag": False}
 
 
 def test_answer_that_hides_a_doubtful_verdict_fails():
@@ -88,3 +90,14 @@ def test_wilson_interval():
     low, high = wilson(27, 30)
     assert low == pytest.approx(0.744, abs=0.01)
     assert high == pytest.approx(0.965, abs=0.01)
+
+
+def test_answer_that_quotes_drag_without_its_caveat_fails():
+    case = next(c for c in CASES if c["id"] == "single-ld")
+    p = case["expect"]["predict"]
+    model = scripted_model(
+        [tool("predict", airfoil=p["airfoil"], aoa_deg=p["aoa_deg"], u_inf=p["u_inf"])]
+        + [reply("answer", "Done.")]
+    )
+    result = run_case(case, model)
+    assert result.checks["drag"] is False and not result.passed

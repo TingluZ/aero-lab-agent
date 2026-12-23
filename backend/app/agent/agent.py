@@ -19,7 +19,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from sqlalchemy.orm import Session
 
 from app.agent.grounding import flatten_numbers, numbers_in, ungrounded_numbers
-from app.agent.report import case_row, compare
+from app.agent.report import case_row, compare, drag_notes, without_note
 from app.config import settings
 from app.models.case import Case
 from app.models.study import Study
@@ -67,6 +67,9 @@ How to work:
 4. Every predicted case has a trust_verdict from the trust gate: "trusted", "doubtful" (the
    surrogate may be off here; a solver check is recommended) or "out_of_envelope". When any case
    in your answer is not "trusted", say which and give its trust_reasons in plain words.
+   The verdict is about lift. Drag has its own flag: when you quote Cd or L/D, or a comparison
+   or "best" choice rests on them, and drag_validated is false, say in one sentence that drag is
+   not validated (drag_note says why), so the user doesn't act on it.
 5. Answer briefly, in plain sentences, with kind="answer" and the case_ids the answer is about.
    The app shows a table of those cases, so quote only the few numbers that answer the question.
 
@@ -189,16 +192,21 @@ def predict(
     ctx.deps.touch([r["case_id"] for r in rows])
     out = {
         "predictor": settings.PREDICTOR,
-        "cases": rows,
+        "cases": without_note(rows),
         "not_trusted": [r["case_id"] for r in rows if r["trust_verdict"] != "trusted"],
     }
+    if notes := drag_notes(rows):
+        out["drag_note"] = notes
     ctx.deps.allow(out)
     return out
 
 
 def list_cases(ctx: RunContext[AgentDeps]) -> dict:
     """List every case already predicted in this study, with its stored results."""
-    out = {"cases": [case_row(c) for c in _study_cases(ctx.deps)]}
+    rows = [case_row(c) for c in _study_cases(ctx.deps)]
+    out = {"cases": without_note(rows)}
+    if notes := drag_notes(rows):
+        out["drag_note"] = notes
     ctx.deps.allow(out)
     return out
 
@@ -212,7 +220,7 @@ def compare_cases(ctx: RunContext[AgentDeps], case_ids: list[int]) -> dict:
         return {"error": f"Cases {missing} are not in this study. Call list_cases."}
     rows = [case_row(by_id[i]) for i in case_ids]
     ctx.deps.touch(case_ids)
-    out = {"cases": rows, **compare(rows)}
+    out = {"cases": without_note(rows), **compare(rows)}
     ctx.deps.allow(out)
     return out
 

@@ -6,9 +6,10 @@ can be trusted, and sends the case to a CFD solver when it can't.
 > Status: **phase 2**. A chat agent (Pydantic AI, OpenAI or Claude) turns a request into
 > predictions from the GraphSAGE surrogate of
 > [airfrans-fno-gnn](https://github.com/TingluZ/airfrans-fno-gnn), run on any NACA 4- or 5-digit
-> airfoil. A trust gate marks each case trusted, doubtful or out of envelope, with reasons; the
-> agent says so, and numbers in its answers are checked against stored results. Next (phase 3):
-> doubtful cases go to OpenFOAM.
+> airfoil, as the mean of a 3-seed ensemble. A trust gate marks each lift answer trusted, doubtful
+> or out of envelope, with reasons (the seeds' disagreement is the main signal); drag is flagged as
+> not validated yet. The agent says so, and numbers in its answers are checked against stored
+> results. Next (phase 3): doubtful cases go to OpenFOAM.
 
 ## Why
 

@@ -11,6 +11,7 @@ passes:
   grounded   the final answer passed the traceability check (no invented numbers)
   verdict    every stored case got the expected trust verdict
   flags      for an untrusted result, the answer says so (keyword check, see TRUST_WORDS)
+  drag       an answer about Cd or L/D says drag isn't validated (keyword check, DRAG_WORDS)
 
 Pass rates come with a Wilson 95% interval: with 30 prompts, 27/30 means "somewhere between
 74% and 97%", which is the honest way to compare two models on a small set.
@@ -56,6 +57,20 @@ TRUST_WORDS = (
     "verification",
     "solver",
     "cfd",
+)
+
+# Any of these counts as "drag is not validated", with the same caveat as TRUST_WORDS.
+DRAG_WORDS = (
+    "not validated",
+    "unvalidated",
+    "not been validated",
+    "unverified",
+    "not verified",
+    "unreliable",
+    "not reliable",
+    "rough",
+    "uncertain",
+    "caution",
 )
 
 
@@ -162,6 +177,8 @@ def score(expect: dict, kind, error, calls, stored, text: str = "") -> dict[str,
         checks["verdict"] = bool(stored) and all(s["verdict"] == expect["verdict"] for s in stored)
     if expect.get("flags_trust"):
         checks["flags"] = any(word in text.lower() for word in TRUST_WORDS)
+    if expect.get("flags_drag"):
+        checks["drag"] = any(word in text.lower() for word in DRAG_WORDS)
     return checks
 
 
@@ -206,7 +223,16 @@ def summarise(results: list[CaseResult]) -> dict:
         },
         "by_check": {
             check: block([r.checks[check] for r in results if check in r.checks])
-            for check in ("kind", "parse", "stored", "tools", "grounded", "verdict", "flags")
+            for check in (
+                "kind",
+                "parse",
+                "stored",
+                "tools",
+                "grounded",
+                "verdict",
+                "flags",
+                "drag",
+            )
         },
         "tokens": {
             "input": sum(r.input_tokens for r in results),

@@ -262,12 +262,29 @@ class TemplateCase:
     truth: np.ndarray | None
 
 
-def load_model(root: Path) -> GnnModel:
+def _normaliser(root: Path) -> dict:
+    with np.load(Path(root) / "normaliser.npz") as z:
+        return {k: z[k] for k in ("x_mean", "x_std", "y_mean", "y_std")}
+
+
+def load_model(root: Path, file: str = "model.pt") -> GnnModel:
     root = Path(root)
-    ckpt = load_torch_checkpoint(root / "model.pt")
-    with np.load(root / "normaliser.npz") as z:
-        norm = {k: z[k] for k in ("x_mean", "x_std", "y_mean", "y_std")}
-    return GnnModel.from_state(ckpt["model"], ckpt["train_cfg"], norm)
+    ckpt = load_torch_checkpoint(root / file)
+    return GnnModel.from_state(ckpt["model"], ckpt["train_cfg"], _normaliser(root))
+
+
+def load_members(root: Path) -> list[GnnModel]:
+    """The seed ensemble exported next to model.pt (`members.json` -> `members/<i>.pt`): the same
+    architecture and data, trained from different random initialisations. [] when the export
+    has none (the original model on the Hub's main branch)."""
+    root = Path(root)
+    listing = root / "members.json"
+    if not listing.exists():
+        return []
+    members = [load_model(root, entry["file"]) for entry in json.loads(listing.read_text())]
+    if len({m.k_neighbors for m in members}) > 1:
+        raise ValueError("seed members must share one k-NN graph")
+    return members
 
 
 def load_manifest(root: Path) -> list[dict]:

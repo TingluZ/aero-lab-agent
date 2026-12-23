@@ -2,6 +2,28 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-23 · Seed-ensemble trust gate, drag flag
+
+**Built**
+- `gnn.py`: `load_members` reads the export's seed ensemble (`members.json`).
+- `GnnPredictor`: the 3 seeds run on the closest template's mesh and the answer is their mean;
+  model.pt runs on the other two meshes. Signals `cl_seeds` and `cl_meshes`; `predict()` takes an
+  exact airfoil for validation. Decision 0017.
+- `trust.py`: `ensemble` is now the seed Cl spread (threshold 0.2, from the 200 AirfRANS test
+  airfoils); the template spread became `mesh` (0.1). Physics limits recalibrated for this model
+  (wall 0.04 U, upstream 0.09); Cd <= 0 left physics. New `trust.drag`, never validated yet.
+- Agent: tool results carry the drag note once; the prompt asks to mention it whenever Cd or L/D
+  is quoted or a choice rests on them. Evals: `drag` check on 7 prompts. UI: Cd and L/D muted,
+  the note on hover.
+- `scripts/validate_gnn.py` now runs the app's own path (predictor + gate).
+
+**Checked**: 127 tests pass, ruff clean, frontend builds. On the 20 exported cases
+(docs/validation/2026-12-23-seed-gate-vs-cfd.md): 13 trusted at mean |Cl error| 0.060 (worst
+0.136), 7 doubtful at 0.182 (worst 0.443), Spearman(seed spread, error) 0.77. Not run: real-LLM
+evals (needs keys; the `drag` check is new, so run them).
+
+**Next**: Phase 3, OpenFOAM on the doubtful cases, which also gives the first validated drag.
+
 ## 2026-12-23 · The forces-v2 GNN
 
 **Built**

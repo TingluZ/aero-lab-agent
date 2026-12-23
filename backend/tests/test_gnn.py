@@ -198,10 +198,11 @@ def gnn(artifacts, tmp_path, monkeypatch):
 def test_gnn_prediction_has_members_signals_and_fields(gnn):
     pred = gnn.predict(CaseInput("NACA 2412", aoa_deg=4, u_inf=50))
     assert math.isfinite(pred.cl) and math.isfinite(pred.cd)
-    assert pred.meta["model"] == "fixture"
+    assert pred.meta["model"] == "fixture + 3 seeds"
     assert [m["template_airfoil"] for m in pred.meta["members"]][0] == "NACA 2412"  # closest
-    assert len(pred.signals["cl_members"]) == 3
-    assert pred.signals["cl_members"][0] == pred.cl
+    assert len(pred.signals["cl_seeds"]) == 3 and len(pred.signals["cl_meshes"]) == 3
+    assert pred.cl == pytest.approx(np.mean(pred.signals["cl_seeds"]))  # forces are linear
+    assert pred.signals["drag_note"]
     assert {"wall_slip", "freestream_error"} <= set(pred.signals)
     assert (settings.FIELDS_DIR / pred.fields_path).exists()
 
@@ -222,7 +223,15 @@ def test_field_endpoint(gnn, client):
     assert case["results"][0]["source"] == "gnn"
     assert case["trust"]["verdict"] in ("trusted", "doubtful")
     checks = [r["check"] for r in case["trust"]["reasons"]]
-    assert checks == ["envelope", "geometry_family", "novelty", "ensemble", "physics", "baseline"]
+    assert checks == [
+        "envelope",
+        "geometry_family",
+        "novelty",
+        "ensemble",
+        "mesh",
+        "physics",
+        "baseline",
+    ]
 
     res = client.get(f"/api/cases/{case['id']}/field?source=gnn", headers=auth).json()
     assert res["code"] == 200
@@ -255,9 +264,10 @@ def test_field_for_a_baseline_case_is_404(client, auth):
 
 # --- trust gate ---------------------------------------------------------------------------------
 GOOD = {
-    "cl_members": [0.5, 0.5, 0.5],
-    "wall_slip": 0.1,
-    "freestream_error": 0.1,
+    "cl_seeds": [0.5, 0.5, 0.5],
+    "cl_meshes": [0.5, 0.5, 0.5],
+    "wall_slip": 0.02,
+    "freestream_error": 0.05,
     "cd": 0.01,
     "cl": 0.5,
     "cl_theory": 0.52,
@@ -279,15 +289,32 @@ def test_all_signals_good_is_trusted():
 @pytest.mark.parametrize(
     "change, failing",
     [
-        ({"cl_members": [0.5, 0.7, 0.5]}, "ensemble"),
-        ({"wall_slip": 0.3}, "physics"),
-        ({"cd": -0.01}, "physics"),
+        ({"cl_seeds": [0.5, 0.75, 0.5]}, "ensemble"),
+        ({"cl_meshes": [0.5, 0.65, 0.5]}, "mesh"),
+        ({"wall_slip": 0.1}, "physics"),
         ({"cl": 0.2}, "baseline"),
     ],
 )
 def test_one_bad_signal_makes_it_doubtful(change, failing):
     verdict, checks = _verdict({**GOOD, **change})
     assert verdict == "doubtful" and not checks[failing]
+
+
+def test_cases_stored_before_the_seed_ensemble_still_get_the_mesh_check():
+    old = {k: v for k, v in GOOD.items() if k not in ("cl_seeds", "cl_meshes")}
+    _, checks = _verdict({**old, "cl_members": [0.5, 0.65, 0.5]})
+    assert checks["mesh"] is False and "ensemble" not in checks
+
+
+def test_drag_is_never_validated_and_does_not_change_the_verdict():
+    from app.surrogate.trust import evaluate
+
+    signals = {**GOOD, "cd": -0.01, "drag_note": "GNN drag note"}  # even an impossible Cd
+    out = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, signals)
+    assert out["verdict"] == "trusted"
+    assert out["drag"] == {"validated": False, "detail": "GNN drag note"}
+    baseline = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, None)
+    assert baseline["drag"]["validated"] is False and "flat-plate" in baseline["drag"]["detail"]
 
 
 def test_baseline_check_is_skipped_near_stall():
