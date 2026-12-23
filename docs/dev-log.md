@@ -17,6 +17,10 @@ Newest first. One entry per working session: what changed, how it was checked, w
   the note on hover.
 - `scripts/validate_gnn.py` now runs the app's own path (predictor + gate).
 
+- Prompt: four plain digits are a 4-digit code whatever the first digit, and the agent lets
+  predict decide what's supported. gpt-6-luna had refused NACA 6420 as "6-series" (the one
+  failure in T's eval run, 35/36); new eval `four-digit-starting-with-6`.
+
 **Checked**: 127 tests pass, ruff clean, frontend builds. On the 20 exported cases
 (docs/validation/2026-12-23-seed-gate-vs-cfd.md): 13 trusted at mean |Cl error| 0.060 (worst
 0.136), 7 doubtful at 0.182 (worst 0.443), Spearman(seed spread, error) 0.77. Not run: real-LLM

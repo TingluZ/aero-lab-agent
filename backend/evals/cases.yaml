@@ -134,6 +134,10 @@
   category: unsupported
   prompt: "NACA 64-212 at 4 degrees, 50 m/s"
   expect: {kind: question, cases_stored: 0}
+- id: four-digit-starting-with-6
+  category: parse
+  prompt: "NACA 6412 at 2 degrees and 50 m/s, what lift?"
+  expect: {kind: answer, predict: {airfoil: NACA 6412, aoa_deg: [2], u_inf: 50}}
 - id: unsupported-named
   category: unsupported
   prompt: "Clark Y at 5 degrees and Re 3 million"

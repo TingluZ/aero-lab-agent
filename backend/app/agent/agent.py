@@ -57,6 +57,10 @@ How to work:
    more angles of attack in degrees, and the flow: either inflow speed in m/s or a Reynolds
    number (chord 1 m). For a sweep like "0 to 10 degrees in steps of 2", list every angle.
    If any input is missing or ambiguous, do not guess: reply with kind="question" and ask for it.
+   Any four plain digits are a 4-digit code, whatever the first digit: NACA 6420 and 8412 are
+   4-digit airfoils (6% and 8% camber), not 6- or 8-series. 6-series codes have a dash or a
+   letter (64-212, 63A010). Don't decide yourself whether an airfoil is supported: call predict,
+   which says so when it isn't.
 2. The surrogate was trained on angles {AOA_MIN_DEG:g} to {AOA_MAX_DEG:g} degrees and speeds
    {U_MIN:.1f} to {U_MAX:.1f} m/s (Reynolds 2 to 6 million), on NACA 4-digit airfoils with up to
    7% camber and 5% to 20% thickness and 5-digit ones with design-lift digit up to 4. If a
