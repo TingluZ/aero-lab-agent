@@ -18,6 +18,22 @@ naca.py to 1e-6. Not run: the real GNN on a reflex case (artifacts not fetched h
 
 **Next**: re-run any stored Q = 1 cases.
 
+## 2026-12-23 · Sign-in and register pages
+
+**Built**
+- `components/auth/AuthShell.vue`: shared frame for Login and Register. AEROLAB brand top left
+  (same mark as the workstation), headline and pitch, the four-step pipeline (parse, predict,
+  gate, verify), form on the right; single column under 900 px.
+- `components/auth/FlowHero.vue` + `lib/joukowski.ts`: the hero figure is real potential flow
+  past a Joukowski airfoil at 6°, with Γ set by the Kutta condition. Streamlines are traced in
+  the circle plane and mapped with z = ζ + 1/ζ; the surface is coloured by Cp in the
+  workstation's upper/lower palette. Plain SVG, no WebGL on the account pages.
+- Login/Register: labelled fields, autocomplete hints, Enter submits, accent button pinned (the
+  Element Plus dark theme was overriding it with its blue). Fixed Register's account-name icon,
+  which was passed as a string and never rendered.
+
+**Checked**: `npm run build` (vue-tsc + vite) passes; screenshots at 1440 px and 390 px.
+
 ## 2026-12-23 · Phase 3: OpenFOAM solver check
 
 **Built**
