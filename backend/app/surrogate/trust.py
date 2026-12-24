@@ -50,11 +50,17 @@ from app.surrogate.naca import NacaAirfoil, from_airfrans_name
 
 TRAIN_FILE = Path(__file__).parent / "data" / "airfrans_train.json"
 
-# AirfRANS's sampling ranges per family (Bonnet et al. 2022, and the training names)
+# AirfRANS's sampling ranges per family (Bonnet et al. 2022, and the training names). Q is
+# sampled as 0 or 1, but its generator draws both with the normal camber line, so the shapes the
+# model saw all have Q = 0 (naca.from_airfrans_name, decision 0019).
 FAMILY_RANGES = {
     "4": {"M": (0.0, 7.0), "P": (0.0, 7.0), "XX": (5.0, 20.0)},
-    "5": {"L": (0.0, 4.0), "P": (3.0, 8.0), "Q": (0.0, 1.0), "XX": (5.0, 20.0)},
+    "5": {"L": (0.0, 4.0), "P": (3.0, 8.0), "Q": (0.0, 0.0), "XX": (5.0, 20.0)},
 }
+REFLEX_DETAIL = (
+    "reflex camber (Q = 1): AirfRANS's generator drew its Q = 1 airfoils with the normal camber "
+    "line, so the model has never seen a true reflex trailing edge"
+)
 SEED_CL_SPREAD = 0.2  # max - min Cl across the seed ensemble (~70th percentile, decision 0017)
 MESH_CL_SPREAD = 0.1  # provisional: max - min Cl of model.pt across the template meshes
 # Physics limits: ~95th percentile of the seed ensemble's own values on the 20 exported test
@@ -89,7 +95,9 @@ def check_family(foil: NacaAirfoil) -> dict:
     problems = []
     for key, v in zip(names, foil.params, strict=True):
         lo, hi = FAMILY_RANGES[foil.family][key]
-        if not lo <= v <= hi:
+        if key == "Q" and v == 1:
+            problems.append(REFLEX_DETAIL)
+        elif not lo <= v <= hi:
             problems.append(f"{key} = {v:g} is outside {lo:g} to {hi:g}")
     label = f"NACA {foil.family}-digit"
     return _check(
