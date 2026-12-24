@@ -7,7 +7,7 @@
      ends the run at the iteration cap with no result. -->
 <template>
   <div class="conv">
-    <div class="head">
+    <div v-if="job" class="head">
       <span :class="['stage', tone]">{{ stageLabel }}</span>
       <template v-if="p.iteration">
         <span class="num"
@@ -19,12 +19,47 @@
         </div>
       </template>
       <span v-if="p.elapsed_s != null" class="num muted">{{ duration(p.elapsed_s) }}</span>
-      <span v-if="drift" class="num muted settle" :title="settleHelp">
+      <span v-if="drift && status !== 'failed'" class="num muted settle" :title="settleHelp">
         mean Cl moving <b :class="drift.ok ? 'ok' : 'warn'">{{ drift.value }}</b> · stops at ≤
         {{ drift.limit }}
       </span>
     </div>
     <p v-if="conv?.error" class="error" :title="conv.error">{{ errorLine }}</p>
+    <div v-if="canStart" class="actions">
+      <template v-if="job?.can_continue">
+        <select v-model.number="more" aria-label="More iterations">
+          <option v-for="n in CONTINUE_CHOICES" :key="n" :value="n">+{{ n }}</option>
+        </select>
+        <button
+          class="btn primary"
+          title="Goes on from the last iteration, with the same stopping rule"
+          @click="start({ continue_by: more })"
+        >
+          Continue
+        </button>
+        <span class="muted">or</span>
+      </template>
+      <label
+        >{{ job ? 'start over, up to' : 'New run, up to' }}
+        <input
+          v-model.number="cap"
+          type="number"
+          :min="MIN_CAP"
+          :max="MAX_CAP"
+          step="500"
+          aria-label="Iteration limit"
+        />
+        {{ job ? '' : 'iterations' }}</label
+      >
+      <button
+        class="btn"
+        :disabled="!capOk"
+        :title="capOk ? 'It stops sooner if Cl and Cd settle' : `Between ${MIN_CAP} and ${MAX_CAP}`"
+        @click="start({ max_iterations: cap })"
+      >
+        {{ job ? 'Run again' : 'Verify CFD' }}
+      </button>
+    </div>
     <div v-show="hasData" ref="el" class="chart" />
     <p v-if="!hasData" class="empty">{{ emptyText }}</p>
   </div>
@@ -33,9 +68,30 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { axisStyle, echarts, legendStyle, tooltipStyle } from '@/lib/echarts'
-import type { Convergence } from '@/types/api'
+import { CONTINUE_BY, CONTINUE_CHOICES, DEFAULT_CAP, MAX_CAP, MIN_CAP } from '@/lib/cfd'
+import type { Convergence, Job, VerifyOptions } from '@/types/api'
 
-const props = defineProps<{ conv: Convergence | null }>()
+const props = defineProps<{ conv: Convergence | null; job?: Job; disabled?: boolean }>()
+const emit = defineEmits<{ run: [options: VerifyOptions] }>()
+
+// Starting or continuing a run. After one that hit its limit, suggest a higher one: the same
+// limit would stop at the same place. (The parent re-creates this component for each job.)
+const more = ref(CONTINUE_BY)
+const last = props.job?.progress
+const hitCap = last?.cap != null && last.iteration === last.cap
+const cap = ref(hitCap ? Math.min(last!.cap! + 2000, MAX_CAP) : (last?.cap ?? DEFAULT_CAP))
+const capOk = computed(
+  () => Number.isInteger(cap.value) && cap.value >= MIN_CAP && cap.value <= MAX_CAP
+)
+const sent = ref(false) // one click, one job
+const canStart = computed(
+  () => !props.disabled && !sent.value && (!props.job || props.job.status === 'failed')
+)
+function start(options: VerifyOptions) {
+  sent.value = true
+  setTimeout(() => (sent.value = false), 3000) // back if the server refused
+  emit('run', options)
+}
 const el = ref<HTMLDivElement>()
 let chart: echarts.ECharts | null = null
 
@@ -48,6 +104,7 @@ const RESIDUAL_COLORS: Record<string, string> = {
 }
 const STAGES: Record<string, string> = {
   meshing: 'Writing mesh',
+  resuming: 'Resuming',
   checkMesh: 'Checking mesh',
   potentialFoam: 'Initial field',
   decomposePar: 'Splitting mesh',
@@ -91,7 +148,7 @@ const hasData = computed(
 )
 const emptyText = computed(() =>
   !props.conv
-    ? 'No OpenFOAM run for this case yet. Press Verify CFD on its card.'
+    ? 'No OpenFOAM run for this case yet.'
     : status.value === 'queued'
       ? 'Waiting for the worker. It runs one case at a time.'
       : status.value === 'failed'
@@ -358,6 +415,33 @@ watch(hasData, () => requestAnimationFrame(() => (chart?.resize(), render())))
   -webkit-line-clamp: 3;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 8px 4px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.actions .btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.actions select,
+.actions input {
+  height: 22px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--mono);
+}
+.actions input {
+  width: 68px;
 }
 .chart {
   flex: 1;

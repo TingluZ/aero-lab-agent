@@ -13,7 +13,7 @@ from app.common.exceptions import BusinessException
 from app.config import settings
 from app.models.case import Case, Job, Result
 from app.models.user import User
-from app.schemas.case import CaseCreate
+from app.schemas.case import MAX_ITERATIONS, CaseCreate, VerifyIn
 from app.services.study_service import get_owned_study
 from app.surrogate import CaseInput, evaluate_trust, get_predictor, parse_naca
 from app.surrogate import fields as field_store
@@ -112,15 +112,29 @@ def get_convergence(db: Session, user: User, case_id: int) -> dict:
     }
 
 
-def request_verification(db: Session, user: User, case_id: int) -> Job:
+def request_verification(db: Session, user: User, case_id: int, options: VerifyIn) -> Job:
     """Queue a solver run for a case. One open job per case at a time."""
-    return queue_verification(db, get_owned_case(db, user, case_id))
+    return queue_verification(db, get_owned_case(db, user, case_id), options)
 
 
-def queue_verification(db: Session, case: Case) -> Job:
+def queue_verification(db: Session, case: Case, options: VerifyIn | None = None) -> Job:
     if any(job.status in ("queued", "running") for job in case.jobs):
         raise BusinessException(message="A solver run for this case is already queued.")
-    job = Job(case_id=case.id, kind="openfoam", status="queued")
+    options = options or VerifyIn()
+    job = Job(
+        case_id=case.id, kind="openfoam", status="queued", max_iterations=options.max_iterations
+    )
+    if options.continue_by is not None:
+        last = case.jobs[-1] if case.jobs else None
+        if last is None or not last.can_continue:
+            raise BusinessException(message="This case has no unsettled solver run to continue.")
+        done = (last.progress or {}).get("iteration", 0)
+        if done + options.continue_by > MAX_ITERATIONS:
+            raise BusinessException(message=f"A run can have at most {MAX_ITERATIONS} iterations.")
+        job.max_iterations = done + options.continue_by
+        # the new job takes the state over; its curves go on from the old ones
+        job.saved_state, last.saved_state = last.saved_state, None
+        job.progress = {**last.progress, "stage": "queued", "cap": job.max_iterations}
     case.status = "verifying"
     db.add(job)
     db.commit()

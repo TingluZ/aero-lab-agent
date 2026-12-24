@@ -2,6 +2,25 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-24 · Continue an unsettled OpenFOAM run, and a cap per run
+
+**Built**
+- `OpenFoamRunner.run` moves a run that hits its cap unsettled to `cfd-runs/kept/`; `resume`
+  carries on from its last iteration. `POST /cases/{id}/verify` takes `max_iterations` (a new run,
+  1000 to 20,000; default 3000) or `continue_by`. The worker prunes kept states (5 at most).
+  Migration `b2ebd2367b17`, a `cfd-runs` Docker volume, decision 0021.
+- Studio: CFD run has Continue (+500, +1000, +2000) and a limit for a new run; a card that can go
+  on has Continue (+1000). Retry on one that can't opens CFD run, where the limit is raised.
+- An unsettled run's fields are no longer written to the fields directory: nothing used them.
+
+**Checked**: 167 tests pass, plus the real coarse OpenFOAM test (chroot of the worker image's
+layers, 2606). Real medium-mesh NACA 2412 at 19.5 deg, 60 m/s through API, worker and page: stopped
+at 3000 (mean Cl moving 0.027), continued to 4000 (0.007), then, after a worker restart, continued
+again and settled at 4500: Cl 1.576, Cd 0.0747 against the GNN's 2.109 and 0.120. Not run: Docker.
+
+**Next**: a settled Cl past stall is still steady RANS, so treat it as rough. A skin-friction (Cf)
+curve for CFD-verified cases would show where the flow separates.
+
 ## 2026-12-24 · Studio: chart follows the variable, movable panels, base line fix
 
 **Built**

@@ -1,6 +1,15 @@
 import type { AxiosRequestConfig } from 'axios'
 import request from '@/utils/request'
-import type { ApiResponse, Case, Convergence, FieldPayload, Job, Message, Study } from '@/types/api'
+import type {
+  ApiResponse,
+  Case,
+  Convergence,
+  FieldPayload,
+  Job,
+  Message,
+  Study,
+  VerifyOptions
+} from '@/types/api'
 
 // The axios interceptor unwraps the HTTP response, so each call resolves to the JSON envelope.
 // `quiet`: the caller handles failure itself, so request.js shows no error toast.
@@ -19,8 +28,8 @@ export const createCaseApi = (
   studyId: number,
   data: { airfoil: string; aoa_deg: number; u_inf: number }
 ) => call<Case>({ url: `/api/studies/${studyId}/cases`, method: 'post', data })
-export const verifyCaseApi = (caseId: number) =>
-  call<Job>({ url: `/api/cases/${caseId}/verify`, method: 'post' })
+export const verifyCaseApi = (caseId: number, options?: VerifyOptions) =>
+  call<Job>({ url: `/api/cases/${caseId}/verify`, method: 'post', data: options })
 export const listMessagesApi = (studyId: number) =>
   call<Message[]>({ url: `/api/studies/${studyId}/messages`, method: 'get' })
 // The agent may call the LLM several times; allow longer than the default 30 s.

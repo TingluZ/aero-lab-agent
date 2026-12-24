@@ -5,7 +5,7 @@ from app.common.response import Response
 from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.schemas.case import CaseCreate, CaseOut, JobOut
+from app.schemas.case import CaseCreate, CaseOut, JobOut, VerifyIn
 from app.schemas.message import ChatIn, MessageOut
 from app.schemas.study import StudyCreate, StudyOut, StudyUpdate
 from app.services import case_service, chat_service, study_service
@@ -98,10 +98,14 @@ def get_case_convergence(
 
 @router.post("/cases/{case_id}/verify")
 def verify_case(
-    case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    case_id: int,
+    data: VerifyIn | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """Queue a CFD solver run for this case."""
-    job = case_service.request_verification(db, user, case_id)
+    """Queue a CFD solver run for this case: a new one, optionally with its own iteration cap,
+    or `continue_by` more iterations of the last run if that stopped before it settled."""
+    job = case_service.request_verification(db, user, case_id, data or VerifyIn())
     return Response.success(data=JobOut.model_validate(job))
 
 

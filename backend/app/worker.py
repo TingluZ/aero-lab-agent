@@ -11,6 +11,7 @@ calibration (scripts/gate_curve.py) and the UI read.
 """
 
 import logging
+import shutil
 import time
 from collections.abc import Callable
 from typing import Protocol
@@ -19,9 +20,14 @@ import logfire
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models.case import Case, Result
+from app.models.case import Case, Job, Result
 from app.observability import setup_tracing
-from app.services.job_service import claim_next_job, finish_job, requeue_stale_jobs
+from app.services.job_service import (
+    claim_next_job,
+    finish_job,
+    prune_saved_states,
+    requeue_stale_jobs,
+)
 from app.surrogate.naca import parse_naca
 
 log = logging.getLogger("worker")
@@ -29,16 +35,25 @@ log = logging.getLogger("worker")
 SOLVER_SOURCES = ("openfoam",)
 
 
+class NotSettled(RuntimeError):
+    """The solver reached its iteration cap with the forces still moving. `state` names the
+    solver state it left, if it was kept, so the run can be continued."""
+
+    def __init__(self, message: str, state: str | None = None):
+        super().__init__(message)
+        self.state = state
+
+
 class Solver(Protocol):
     name: str
 
-    def solve(self, case: Case, progress: Callable[[dict], None] | None = None) -> Result: ...
+    def solve(self, job: Job, progress: Callable[[dict], None] | None = None) -> Result: ...
 
 
 class NotConfiguredSolver:
     name = "none"
 
-    def solve(self, case: Case, progress: Callable[[dict], None] | None = None) -> Result:
+    def solve(self, job: Job, progress: Callable[[dict], None] | None = None) -> Result:
         raise RuntimeError(
             "No CFD solver is configured: run the worker with SOLVER=openfoam "
             "(docker compose does this in the worker container)."
@@ -58,22 +73,28 @@ class OpenFoamSolver:
             procs=settings.OPENFOAM_PROCS,
             level=LEVELS[settings.OPENFOAM_MESH],
             iterations=settings.OPENFOAM_ITERATIONS,
-            work_dir=settings.OPENFOAM_WORK_DIR,
+            work_dir=settings.OPENFOAM_WORK_DIR / "runs",
+            keep_dir=settings.OPENFOAM_WORK_DIR / "kept",
         )
         self.fields_dir = fields_dir or settings.FIELDS_DIR
 
-    def solve(self, case: Case, progress: Callable[[dict], None] | None = None) -> Result:
-        run = self.runner.run(
-            parse_naca(case.airfoil),
-            case.aoa_deg,
-            case.u_inf,
-            fields_dir=self.fields_dir,
-            progress=progress,
-        )
+    def solve(self, job: Job, progress: Callable[[dict], None] | None = None) -> Result:
+        case = job.case
+        foil = parse_naca(case.airfoil)
+        options = {
+            "iterations": job.max_iterations,
+            "fields_dir": self.fields_dir,
+            "progress": progress,
+        }
+        if job.saved_state:
+            run = self.runner.resume(job.saved_state, foil, case.u_inf, **options)
+        else:
+            run = self.runner.run(foil, case.aoa_deg, case.u_inf, **options)
         if not run.converged:
-            raise RuntimeError(
+            raise NotSettled(
                 f"simpleFoam did not settle in {run.meta['iterations']} iterations "
-                f"(mean Cl still moving by {run.meta['cl_drift']:.3f}); no result stored."
+                f"(mean Cl moving {run.meta['cl_drift']:.3f}); no result stored.",
+                run.state,
             )
         return Result(
             source="openfoam", cl=run.cl, cd=run.cd, fields_path=run.fields_path, meta=run.meta
@@ -139,9 +160,11 @@ def run_once(db, solver: Solver) -> bool:
         u_inf=case.u_inf,
         gate_verdict=case.trust.get("verdict"),
         solver=solver.name,
+        max_iterations=job.max_iterations,
+        continued=job.saved_state is not None,
     ) as span:
         try:
-            result = solver.solve(case, progress=report)
+            result = solver.solve(job, progress=report)
             score = score_surrogate(case, result)
             result.meta = {**result.meta, "surrogate_score": score}
             case.results.append(result)
@@ -152,6 +175,7 @@ def run_once(db, solver: Solver) -> bool:
                 "drag": {"validated": True, "detail": "Cd from the OpenFOAM check."},
             }
             job.progress = {**(job.progress or {}), "stage": "done"}
+            job.saved_state = None
             finish_job(db, job)
             span.set_attributes(
                 {
@@ -178,6 +202,8 @@ def run_once(db, solver: Solver) -> bool:
             log.warning("job %s failed: %s", job.id, exc)
             # keep the last snapshot: its curves show why the run failed
             job.progress = {**(job.progress or {}), "stage": "failed"}
+            # only an unsettled run can go on; one that crashed or blew up can't
+            job.saved_state = getattr(exc, "state", None)
             finish_job(db, job, error=str(exc))
             span.set_attributes({"outcome": "failed", "error": str(exc)[:500]})
             span.set_level("warn")
@@ -192,9 +218,16 @@ def main(poll_seconds: float = 2.0) -> None:
     with SessionLocal() as db:
         for job in requeue_stale_jobs(db):
             log.warning("job %s was left running by a stopped worker: queued again", job.id)
+    # what a stopped worker left half-run; those jobs start over
+    shutil.rmtree(settings.OPENFOAM_WORK_DIR / "runs", ignore_errors=True)
+    kept, limit = settings.OPENFOAM_WORK_DIR / "kept", settings.OPENFOAM_KEEP_UNSETTLED
+    with SessionLocal() as db:
+        prune_saved_states(db, kept, limit)
     while True:
         with SessionLocal() as db:
-            if not run_once(db, solver):
+            if run_once(db, solver):
+                prune_saved_states(db, kept, limit)
+            else:
                 time.sleep(poll_seconds)
 
 

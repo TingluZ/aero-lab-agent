@@ -2,6 +2,7 @@
 it on the job, and the API serving it. A fake OpenFOAM (shell scripts on PATH) stands in for the
 real one, so this runs everywhere; test_cfd.py has the real-solver test."""
 
+import json
 import stat
 import textwrap
 
@@ -9,9 +10,9 @@ import pytest
 
 from app.cfd.mesh import LEVELS
 from app.cfd.monitor import Monitor, decimate
-from app.cfd.openfoam import OpenFoamRunner
-from app.models.case import Job
-from app.services.job_service import requeue_stale_jobs
+from app.cfd.openfoam import STATE_FILE, OpenFoamRunner, SolverError
+from app.models.case import Case, Job
+from app.services.job_service import prune_saved_states, requeue_stale_jobs
 from app.surrogate.naca import parse_naca
 from app.worker import NotConfiguredSolver, OpenFoamSolver, run_once
 from tests.test_cfd import FakeRunner, _queued_case
@@ -82,7 +83,8 @@ for ((t=start+1; t<=end; t++)); do
   echo "smoothSolver:  Solving for Ux, Initial residual = $r, Final residual = 0, No Iterations 1"
   echo "GAMG:  Solving for p, Initial residual = $r, Final residual = 0, No Iterations 1"
   # Cl climbs through the first segment, so the runner needs a second one to see it settle
-  cl=$(awk -v t=$t 'BEGIN{print (t <= 200 ? 0.5 + t * 0.001 : 0.7)}')
+  # (CLIMB: how many iterations it climbs for)
+  cl=$(awk -v t=$t -v n=${CLIMB:-200} 'BEGIN{print 0.5 + (t < n ? t : n) * 0.001}')
   echo "$t 0.012 $cl" >> $dat
   if (( t % 40 == 0 )); then sleep 0.15; fi
 done
@@ -133,6 +135,106 @@ def test_runner_reports_progress_while_simplefoam_runs(fake_openfoam):
     assert last["iteration"] == 300 and last["residuals"]["it"] == list(range(1, 301))
     assert last["forces"]["cl"][-1] == 0.7 and last["cap"] == 400 and last["end"] == 300
     assert snapshots[-1]["max_cl_drift"] == fake_openfoam.max_cl_drift  # the stopping test
+
+
+# --- a run that stops unsettled, and continuing it ---------------------------------------------
+def test_an_unsettled_run_is_kept_and_resumes(fake_openfoam, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIMB", "450")  # still climbing at the 400 cap, flat from 450
+    fake_openfoam.keep_dir = tmp_path / "kept"
+    foil = parse_naca("NACA 0012")
+    first = fake_openfoam.run(foil, 2.0, 30.0)
+    assert not first.converged and first.meta["iterations"] == 400 and first.state
+    kept = tmp_path / "kept" / first.state
+    assert not list((tmp_path / "runs").iterdir())  # moved out, not copied
+    assert {p.name for p in kept.iterdir() if p.name.isdigit()} == {"0", "400"}
+
+    snapshots = []
+    second = fake_openfoam.resume(
+        first.state, foil, 30.0, iterations=700, progress=snapshots.append
+    )
+    assert second.converged and second.cl == pytest.approx(0.95) and second.state is None
+    assert second.meta["iterations"] == 600  # 500 still drifts; stops before the new cap
+    assert second.meta["wall_time_s"] > first.meta["wall_time_s"]
+    # the curves carry on from the first run's, from the very first report
+    assert snapshots[0]["iteration"] == 400 and snapshots[0]["cap"] == 700
+    history = json.loads((kept / STATE_FILE).read_text())["monitor"]
+    assert history["iterations"] == list(range(1, 601))
+
+
+def test_an_unsettled_run_leaves_nothing_without_a_keep_dir(fake_openfoam, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIMB", "9999")
+    run = fake_openfoam.run(parse_naca("NACA 0012"), 2.0, 30.0, iterations=300)
+    assert not run.converged and run.meta["iterations"] == 300 and run.state is None
+    assert not list((tmp_path / "runs").iterdir())
+
+
+def test_resuming_a_missing_state_says_so(fake_openfoam, tmp_path):
+    fake_openfoam.keep_dir = tmp_path / "kept"
+    with pytest.raises(SolverError, match="from the start"):
+        fake_openfoam.resume("case-gone", parse_naca("NACA 0012"), 30.0, iterations=700)
+
+
+def test_continue_from_the_api_to_a_stored_result(
+    client, auth, db, fake_openfoam, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("CLIMB", "1100")
+    keep = fake_openfoam.keep_dir = tmp_path / "kept"
+    solver = OpenFoamSolver(runner=fake_openfoam)
+    solver.fields_dir = None  # the fake writes no fields
+    study = client.post("/api/studies", json={"name": "s"}, headers=auth).json()["data"]
+    url = f"/api/studies/{study['id']}/cases"
+    body = {"airfoil": "NACA 2412", "aoa_deg": 4, "u_inf": 50}
+    case_id = client.post(url, json=body, headers=auth).json()["data"]["id"]
+    verify = f"/api/cases/{case_id}/verify"
+
+    refused = client.post(verify, json={"continue_by": 500}, headers=auth).json()
+    assert refused["code"] != 200  # nothing to continue yet
+    client.post(verify, json={"max_iterations": 1000}, headers=auth)
+    run_once(db, solver)
+    prune_saved_states(db, keep, 5)
+    job = client.get(url, headers=auth).json()["data"][0]["jobs"][-1]
+    assert job["status"] == "failed" and job["can_continue"] and job["progress"]["cap"] == 1000
+
+    queued = client.post(verify, json={"continue_by": 500}, headers=auth).json()["data"]
+    assert queued["max_iterations"] == 1500 and queued["progress"]["iteration"] == 1000
+    db.expire_all()
+    prune_saved_states(db, keep, 0)  # over the limit, but about to be resumed: must stay
+    run_once(db, solver)
+    prune_saved_states(db, keep, 5)
+    case = client.get(url, headers=auth).json()["data"][0]
+    assert case["status"] == "verified" and case["results"][-1]["cl"] == pytest.approx(1.6)
+    assert not any(j["can_continue"] for j in case["jobs"]) and not list(keep.iterdir())
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"max_iterations": 50},
+        {"max_iterations": 10**6},
+        {"max_iterations": 3000, "continue_by": 500},
+    ],
+)
+def test_bad_run_options_are_refused(client, auth, body):
+    assert client.post("/api/cases/1/verify", json=body, headers=auth).status_code == 422
+
+
+def test_prune_keeps_the_newest_states_and_drops_orphans(db, tmp_path):
+    first = _queued_case(db)
+    cases = [first]
+    for _ in range(2):
+        case = Case(study_id=first.study_id, airfoil="NACA 2412", aoa_deg=1, u_inf=50, trust={})
+        case.jobs.append(Job(status="queued"))
+        db.add(case)
+        db.commit()
+        cases.append(case)
+    for i, case in enumerate(cases):
+        case.jobs[0].status, case.jobs[0].saved_state = "failed", f"case-{i}"
+    db.commit()
+    for name in ("case-0", "case-1", "case-2", "case-orphan"):
+        (tmp_path / name).mkdir()
+    prune_saved_states(db, tmp_path, 2)
+    assert {p.name for p in tmp_path.iterdir()} == {"case-1", "case-2"}
+    assert [c.jobs[0].can_continue for c in cases] == [False, True, True]
 
 
 # --- the worker and the API --------------------------------------------------------------------

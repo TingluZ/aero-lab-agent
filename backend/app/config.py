@@ -29,8 +29,10 @@ class Settings(BaseSettings):
     OPENFOAM_PREFIX: str = ""  # command prefix for a sandboxed install, e.g. "chroot /opt/of"
     OPENFOAM_PROCS: int = 4  # MPI ranks per run
     OPENFOAM_MESH: str = "medium"  # app/cfd/mesh.py LEVELS
-    OPENFOAM_ITERATIONS: int = 3000  # simpleFoam iteration cap
-    OPENFOAM_WORK_DIR: Path = BASE_DIR / "cfd-runs"  # case directories while they run
+    OPENFOAM_ITERATIONS: int = 3000  # simpleFoam iteration cap, unless a run sets its own
+    # Case directories: runs/ while they run, kept/ for unsettled runs that can be continued.
+    OPENFOAM_WORK_DIR: Path = BASE_DIR / "cfd-runs"
+    OPENFOAM_KEEP_UNSETTLED: int = 5  # at most this many in kept/, newest first
     # Doubtful predictions are queued for a solver check automatically, at most this many per
     # agent request (the design doc's solver budget). 0 turns automatic checks off.
     AUTO_VERIFY_PER_REQUEST: int = 3

@@ -33,7 +33,8 @@ cd backend && uv run python scripts/fetch_gnn_artifacts.py && cd ..
 
 # Everything in Docker (PostgreSQL, API, worker), from the repo root
 docker compose up --build            # API docs at http://localhost:8000/docs
-# (the worker image is OpenCFD's OpenFOAM v2606, amd64 or arm64; OPENFOAM_PROCS=4 by default)
+# (the worker image is OpenCFD's OpenFOAM v2606, amd64 or arm64; OPENFOAM_PROCS=4 by default.
+#  An unsettled run can be continued from the CFD run tab; its state is in the cfd-runs volume)
 
 # Front end (hot reload)
 cd frontend && npm ci && npm run dev  # http://localhost:5173

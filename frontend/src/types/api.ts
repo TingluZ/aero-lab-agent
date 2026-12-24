@@ -44,9 +44,14 @@ export interface Job {
   status: string // queued | running | done | failed
   error: string | null
   attempts: number
+  max_iterations?: number | null // null: the server's default cap
+  can_continue?: boolean // stopped before it settled, and its solver state is still there
   progress?: JobProgress | null
   update_time?: string
 }
+
+// Options for a solver run: a new one with its own cap, or more iterations of the last one.
+export type VerifyOptions = { max_iterations: number } | { continue_by: number }
 
 export interface Convergence {
   job_id: number
