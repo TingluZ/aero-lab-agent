@@ -1,7 +1,10 @@
 <!-- The workstation: studies and cases on the left, the flow field in the middle with the
      parameter panel, charts and variant cards under it, the agent on the right. -->
 <template>
-  <div class="studio">
+  <div
+    class="studio"
+    :style="{ gridTemplateColumns: `${size.left}px minmax(0, 1fr) ${size.right}px` }"
+  >
     <header class="topbar">
       <div class="brand">
         <svg viewBox="0 0 24 24" class="logo">
@@ -34,7 +37,16 @@
       </div>
     </header>
 
+    <button
+      v-if="!layout.leftOpen"
+      class="rail left"
+      title="Show studies"
+      @click="layout.leftOpen = true"
+    >
+      » <span class="eyebrow">Studies</span>
+    </button>
     <CaseTree
+      v-else
       class="left"
       :studies="studies"
       :study-id="studyId"
@@ -46,9 +58,13 @@
       @select-study="selectStudy"
       @select-case="selectCase"
       @new-study="newStudy"
+      @hide="layout.leftOpen = false"
     />
 
-    <main class="center">
+    <main
+      class="center"
+      :style="{ gridTemplateRows: `minmax(0, 1fr) ${size.dock}px ${size.strip}px` }"
+    >
       <section class="viewport">
         <FieldViewer
           ref="viewer"
@@ -60,7 +76,9 @@
           :aoa-deg="selected?.aoa_deg ?? 0"
           :mode="mode"
           :streamlines="streamlines"
+          :station="showStation ? station : null"
           @probe="probe = $event"
+          @update:station="station = $event"
         />
 
         <div class="overlay top-left">
@@ -126,10 +144,13 @@
               >{{ quantityDef.label
               }}<small v-if="quantityDef.unit"> [{{ quantityDef.unit }}]</small></span
             >
-            <span v-if="probe" class="num probe">
+          </div>
+          <div class="num probe">
+            <template v-if="probe">
               x {{ probe.x.toFixed(3) }} · y {{ probe.y.toFixed(3) }} →
               <b>{{ probe.value.toPrecision(4) }}</b>
-            </span>
+            </template>
+            <template v-else>point at the flow to read it</template>
           </div>
           <div
             class="bar"
@@ -159,7 +180,15 @@
         </div>
       </section>
 
-      <section class="dock">
+      <section class="dock" :style="{ gridTemplateColumns: `${size.params}px minmax(0, 1fr)` }">
+        <PanelDivider
+          axis="x"
+          label="Parameters width"
+          :style="{ left: `${size.params}px`, top: 0, bottom: 0 }"
+          @start="dragFrom = size.params"
+          @move="resize('params', dragFrom, $event)"
+          @reset="reset('params')"
+        />
         <div class="panel params-panel">
           <div class="panel-head"><span class="eyebrow">Parameters</span></div>
           <ParameterPanel :source="selected" :disabled="!studyId" :busy="running" @run="runCase" />
@@ -168,7 +197,7 @@
           <div class="panel-head">
             <div class="tabs">
               <button :class="{ on: chartTab === 'cp' }" @click="chartTab = 'cp'">
-                Surface Cp
+                {{ quantity === 'cp' ? 'Surface Cp' : `${quantityDef.label} profile` }}
               </button>
               <button :class="{ on: chartTab === 'lift' }" @click="chartTab = 'lift'">
                 Lift curve
@@ -184,16 +213,25 @@
           </div>
           <div class="chart-body">
             <template v-if="chartTab === 'cp'">
+              <p v-if="!fieldPayload || !field" class="chart-empty">
+                This chart needs a flow field (GNN surrogate).
+              </p>
               <CpChart
-                v-if="fieldPayload"
+                v-else-if="quantity === 'cp'"
                 :surface="fieldPayload.surface"
-                :baseline="baselineSurface"
-                :surface-label="
-                  selected ? `${selected.airfoil} · ${fieldPayload.source}` : undefined
-                "
-                :baseline-label="baseline ? `base: ${baseline.airfoil}` : undefined"
+                :baseline="shownBaseline?.payload.surface"
+                :surface-label="ownLabel"
+                :baseline-label="baselineLabel"
               />
-              <p v-else class="chart-empty">Surface Cp needs a flow field (GNN surrogate).</p>
+              <ProfileChart
+                v-else
+                v-model:station="station"
+                :field="field"
+                :baseline="shownBaseline?.field ?? null"
+                :quantity="quantityDef"
+                :label="ownLabel"
+                :baseline-label="baselineLabel"
+              />
             </template>
             <ConvergenceChart v-else-if="chartTab === 'cfd'" :conv="convergence" />
             <LiftCurve v-else :cases="cases" :selected-id="caseId" @select="selectCase" />
@@ -211,9 +249,36 @@
           @verify="verify"
         />
       </section>
+
+      <PanelDivider
+        axis="y"
+        label="Chart height"
+        :style="{ bottom: `${size.dock + size.strip}px`, left: 0, right: 0 }"
+        @start="dragFrom = size.dock"
+        @move="resize('dock', dragFrom, -$event)"
+        @reset="reset('dock')"
+      />
+      <PanelDivider
+        axis="y"
+        label="Case cards height"
+        :style="{ bottom: `${size.strip}px`, left: 0, right: 0 }"
+        @start="dragFrom = size.strip"
+        @move="resize('strip', dragFrom, -$event)"
+        @reset="reset('strip')"
+      />
     </main>
 
+    <button
+      v-if="!layout.rightOpen"
+      class="rail right-rail"
+      title="Show agent"
+      @click="layout.rightOpen = true"
+    >
+      « <span class="eyebrow">Agent</span>
+    </button>
+    <!-- v-show, not v-if: hiding the agent keeps a half-written message -->
     <AgentPanel
+      v-show="layout.rightOpen"
       class="right-rail"
       :study-id="studyId"
       :messages="messages"
@@ -222,12 +287,32 @@
       @send="sendChat"
       @new-chat="newStudy"
       @select-case="selectCase"
+      @hide="layout.rightOpen = false"
+    />
+
+    <PanelDivider
+      v-if="layout.leftOpen"
+      axis="x"
+      label="Studies width"
+      :style="{ left: `${size.left}px`, top: '44px', bottom: 0 }"
+      @start="dragFrom = size.left"
+      @move="resize('left', dragFrom, $event)"
+      @reset="reset('left')"
+    />
+    <PanelDivider
+      v-if="layout.rightOpen"
+      axis="x"
+      label="Agent width"
+      :style="{ left: `calc(100% - ${size.right}px)`, top: '44px', bottom: 0 }"
+      @start="dragFrom = size.right"
+      @move="resize('right', dragFrom, -$event)"
+      @reset="reset('right')"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
@@ -239,7 +324,9 @@ import ConvergenceChart from '@/components/studio/ConvergenceChart.vue'
 import CpChart from '@/components/studio/CpChart.vue'
 import FieldViewer from '@/components/studio/FieldViewer.vue'
 import LiftCurve from '@/components/studio/LiftCurve.vue'
+import PanelDivider from '@/components/studio/PanelDivider.vue'
 import ParameterPanel from '@/components/studio/ParameterPanel.vue'
+import ProfileChart from '@/components/studio/ProfileChart.vue'
 import TrustBadge from '@/components/studio/TrustBadge.vue'
 import VariantStrip from '@/components/studio/VariantStrip.vue'
 import {
@@ -255,12 +342,15 @@ import {
 } from '@/api/studies'
 import { autoRange, FlowField, outlineFromSurface, QUANTITIES } from '@/lib/field'
 import { cssGradient } from '@/lib/colormap'
+import { useLayout } from '@/lib/layout'
 import { airfoilOutline } from '@/lib/naca'
 import { caseLabel, coeff, fmt, latest, reynolds } from '@/lib/trust'
 import type { Case, Convergence, FieldPayload, Job, Message, Study } from '@/types/api'
 
 const { userInfo } = useUser()
 const route = useRoute()
+const { wanted: layout, size, resize, reset } = useLayout()
+let dragFrom = 0 // the panel's size when the current drag began
 
 const studies = ref<Study[]>([])
 const studyId = ref<number | null>(null)
@@ -272,7 +362,7 @@ const running = ref(false)
 
 const fieldPayload = shallowRef<FieldPayload | null>(null)
 const field = shallowRef<FlowField | null>(null)
-const baselineSurface = shallowRef<FieldPayload['surface'] | null>(null)
+const baselineData = shallowRef<{ payload: FieldPayload; field: FlowField } | null>(null)
 const loadingField = ref(false)
 const quantity = ref('cp')
 const mode = ref<'2d' | '3d'>('2d')
@@ -280,6 +370,7 @@ const streamlines = ref(true)
 const probe = ref<{ x: number; y: number; value: number } | null>(null)
 const chartTab = ref<'cp' | 'lift' | 'cfd'>('cp')
 const convergence = shallowRef<Convergence | null>(null)
+const station = ref(0.5) // x/c of the profile line
 const viewer = ref<InstanceType<typeof FieldViewer>>()
 
 const study = computed(() => studies.value.find((s) => s.id === studyId.value) ?? null)
@@ -306,8 +397,27 @@ const baseline = computed(() => cases.value.find((c) => c.id === baselineId.valu
 function setBaseline(id: number) {
   baselineId.value = id
   if (studyId.value) localStorage.setItem(baselineKey(studyId.value), String(id))
-  loadBaselineSurface()
 }
+// The base is drawn dashed on every case but itself.
+const shownBaseline = computed(() =>
+  baselineId.value !== caseId.value ? baselineData.value : null
+)
+// Name the angle too: in an angle sweep every case is the same airfoil.
+const chartLabel = (c: Case, source?: string) => {
+  const speed = baseline.value?.u_inf !== selected.value?.u_inf ? ` ${c.u_inf} m/s` : ''
+  return `${c.airfoil} ${c.aoa_deg}°${speed} · ${source}`
+}
+const ownLabel = computed(() =>
+  selected.value ? chartLabel(selected.value, fieldPayload.value?.source) : ''
+)
+const baselineLabel = computed(() =>
+  baseline.value
+    ? `base: ${chartLabel(baseline.value, baselineData.value?.payload.source)}`
+    : undefined
+)
+const showStation = computed(
+  () => chartTab.value === 'cp' && quantity.value !== 'cp' && !!field.value?.has(quantity.value)
+)
 
 const coeffKeys = [
   { key: 'cl', label: 'Cl', digits: 3, higherIsBetter: true },
@@ -354,7 +464,6 @@ async function selectStudy(id: number, preferCase: number | null = null) {
     clearField()
     rememberView()
   }
-  loadBaselineSurface()
 }
 
 // --- where you are survives a refresh: ?study=&case= in the URL, and the last view in the
@@ -386,6 +495,12 @@ function clearField() {
 // Fields come from the newest source that has them: OpenFOAM's once a check has converged.
 const fieldSource = (c: Case) => (latest(c)?.source === 'openfoam' ? 'openfoam' : 'gnn')
 
+async function fetchField(c: Case): Promise<FieldPayload | null> {
+  let res = await getFieldApi(c.id, fieldSource(c))
+  if (!res && fieldSource(c) !== 'gnn') res = await getFieldApi(c.id, 'gnn')
+  return res?.code === 200 ? res.data : null
+}
+
 async function selectCase(id: number) {
   const changed = caseId.value !== id
   caseId.value = id
@@ -399,13 +514,13 @@ async function selectCase(id: number) {
   }
   loadConvergence(id)
   loadingField.value = true
-  let res = c ? await getFieldApi(id, fieldSource(c)) : null
-  if (!res && c && fieldSource(c) !== 'gnn') res = await getFieldApi(id, 'gnn')
+  if (!baselineData.value) loadBaseline() // in case the last try failed
+  const payload = c ? await fetchField(c) : null
   loadingField.value = false
   if (caseId.value !== id) return // a newer selection won
-  if (res?.code === 200 && c) {
-    fieldPayload.value = res.data
-    field.value = new FlowField(res.data, c.u_inf)
+  if (payload && c) {
+    fieldPayload.value = payload
+    field.value = new FlowField(payload, c.u_inf)
   } else {
     fieldPayload.value = null
     field.value = null
@@ -471,13 +586,22 @@ function announce(c: Case, j: Job) {
   }
 }
 
-async function loadBaselineSurface() {
-  baselineSurface.value = null
-  const id = baselineId.value
-  if (id == null || id === caseId.value) return
-  const res = await getFieldApi(id)
-  if (res?.code === 200 && baselineId.value === id) baselineSurface.value = res.data.surface
+// The base's field is loaded when the base changes, or when an OpenFOAM check gives it a better
+// one, and kept whatever case is on screen, so it is there when another case is picked.
+const baselineFieldKey = computed(() =>
+  baseline.value ? `${baseline.value.id}:${fieldSource(baseline.value)}` : null
+)
+async function loadBaseline() {
+  const key = baselineFieldKey.value
+  const c = baseline.value
+  const payload = c ? await fetchField(c) : null
+  if (baselineFieldKey.value !== key) return // the base changed meanwhile
+  baselineData.value = payload && c ? { payload, field: new FlowField(payload, c.u_inf) } : null
 }
+watch(baselineFieldKey, () => {
+  baselineData.value = null
+  loadBaseline()
+})
 
 // --- actions -----------------------------------------------------------------------------------
 async function newStudy() {
@@ -539,8 +663,8 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 
 <style scoped>
 .studio {
+  position: relative;
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr) 370px;
   grid-template-rows: 44px minmax(0, 1fr);
   height: 100vh;
   background: var(--bg);
@@ -609,9 +733,32 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   color: var(--text-2);
 }
 
+/* a hidden side panel: a thin strip that opens it again */
+.rail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border: 0;
+  background: var(--panel);
+  color: var(--text-2);
+  font: inherit;
+  writing-mode: vertical-rl;
+  cursor: pointer;
+}
+.rail:hover {
+  background: var(--panel-3);
+}
+.rail.left {
+  border-right: 1px solid var(--line);
+}
+.rail.right-rail {
+  border-left: 1px solid var(--line);
+}
+
 .center {
+  position: relative;
   display: grid;
-  grid-template-rows: minmax(260px, 1fr) 236px 186px;
   min-width: 0;
   min-height: 0;
 }
@@ -680,7 +827,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 .legend {
   left: 14px;
   bottom: 14px;
-  width: 300px;
+  width: 214px;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -754,8 +901,8 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 }
 
 .dock {
+  position: relative;
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
   border-top: 1px solid var(--line);
   min-height: 0;
 }

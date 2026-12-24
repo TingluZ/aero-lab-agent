@@ -5,7 +5,16 @@
      mid-span slice through an extruded wing, which is exactly what a 2D RANS case is: the flow on
      one spanwise section of an infinitely long wing. -->
 <template>
-  <div ref="host" class="viewer" @pointermove="onMove" @pointerleave="emit('probe', null)">
+  <div
+    ref="host"
+    class="viewer"
+    :class="{ grab: overStation }"
+    @pointerdown.capture="onDown"
+    @pointermove="onMove"
+    @pointerup="dragging = false"
+    @lostpointercapture="dragging = false"
+    @pointerleave="emit('probe', null)"
+  >
     <canvas ref="canvas" />
   </div>
 </template>
@@ -14,7 +23,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import type { FlowField } from '@/lib/field'
+import { STATION_MAX, STATION_MIN, type FlowField } from '@/lib/field'
 import { lut, type ColormapName } from '@/lib/colormap'
 
 const props = defineProps<{
@@ -26,8 +35,12 @@ const props = defineProps<{
   aoaDeg: number
   mode: '2d' | '3d'
   streamlines: boolean
+  station: number | null // x/c of the profile line, or null to hide it
 }>()
-const emit = defineEmits<{ probe: [p: { x: number; y: number; value: number } | null] }>()
+const emit = defineEmits<{
+  probe: [p: { x: number; y: number; value: number } | null]
+  'update:station': [x: number]
+}>()
 
 const host = ref<HTMLDivElement>()
 const canvas = ref<HTMLCanvasElement>()
@@ -94,6 +107,20 @@ scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x0b0d10, 1.6))
 const sun = new THREE.DirectionalLight(0xffffff, 1.4)
 sun.position.set(-1, 2, 3)
 scene.add(sun)
+
+// The profile line. It lies in the slice, so the airfoil hides the part inside the body.
+const stationLine = new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, -0.5, 0),
+    new THREE.Vector3(0, 0.5, 0)
+  ]),
+  new THREE.LineBasicMaterial({ color: 0xffffff })
+)
+scene.add(stationLine)
+function placeStation() {
+  stationLine.visible = props.station != null
+  stationLine.position.set(props.station ?? 0, 0, 0.006)
+}
 
 function disposeGroup(group: THREE.Group) {
   for (const child of [...group.children]) {
@@ -183,6 +210,11 @@ function buildArrows() {
 // --- camera -----------------------------------------------------------------------------------
 function applyMode() {
   const target = new THREE.Vector3(0.45, 0, 0)
+  // Flat in 2D: seen in perspective, the wing's near end would draw larger than the section and
+  // cover the field next to the wall.
+  // Just in front of the slice, so it still hides the lines that cross the body.
+  wingGroup.scale.z = props.mode === '2d' ? 0.001 : 1
+  wingGroup.position.z = props.mode === '2d' ? 0.01 : 0
   if (props.mode === '2d') {
     camera.position.set(0.45, 0, 3.3)
     controls.enableRotate = false
@@ -207,16 +239,44 @@ function resize() {
   camera.updateProjectionMatrix()
 }
 
+// Dragging the profile line, 2D only (in 3D the left button turns the view). Handled in the
+// capture phase so the orbit controls on the canvas don't start a pan as well.
+const GRAB_PX = 7
+const dragging = ref(false)
+const overStation = ref(false)
+function onDown(ev: PointerEvent) {
+  if (ev.button !== 0 || !nearStation(ev)) return
+  ev.stopPropagation()
+  dragging.value = true
+  host.value!.setPointerCapture(ev.pointerId)
+}
+function nearStation(ev: PointerEvent): boolean {
+  if (props.station == null || props.mode !== '2d') return false
+  const rect = host.value!.getBoundingClientRect()
+  const p = new THREE.Vector3(props.station, 0, 0).project(camera)
+  return Math.abs(((p.x + 1) / 2) * rect.width - (ev.clientX - rect.left)) <= GRAB_PX
+}
+const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
+
 function onMove(ev: PointerEvent) {
   const el = host.value
   const f = props.field
   if (!el || !f || !f.has(props.quantity)) return
+  overStation.value = dragging.value || nearStation(ev)
   const rect = el.getBoundingClientRect()
   const ndc = new THREE.Vector2(
     ((ev.clientX - rect.left) / rect.width) * 2 - 1,
     -((ev.clientY - rect.top) / rect.height) * 2 + 1
   )
   raycaster.setFromCamera(ndc, camera)
+  if (dragging.value) {
+    const at = raycaster.ray.intersectPlane(plane, new THREE.Vector3())
+    if (at) {
+      const x = Math.max(STATION_MIN, Math.min(STATION_MAX, at.x))
+      emit('update:station', Math.round(x * 100) / 100)
+    }
+    return
+  }
   const hit = raycaster.intersectObject(slice)[0]
   if (!hit) return emit('probe', null)
   const value = f.sample(f.scalar(props.quantity).values, hit.point.x, hit.point.y)
@@ -239,6 +299,7 @@ onMounted(() => {
   buildWing()
   buildStreamlines()
   buildArrows()
+  placeStation()
   applyMode()
   const loop = () => {
     frame = requestAnimationFrame(loop)
@@ -255,6 +316,8 @@ onBeforeUnmount(() => {
   disposeGroup(wingGroup)
   disposeGroup(lineGroup)
   disposeGroup(arrowGroup)
+  stationLine.geometry.dispose()
+  stationLine.material.dispose()
   dataTexture?.dispose()
   lutTexture.dispose()
   renderer?.dispose()
@@ -265,6 +328,7 @@ watch(() => [props.field, props.streamlines], buildStreamlines)
 watch(() => props.outline, buildWing)
 watch(() => props.aoaDeg, buildArrows)
 watch(() => props.mode, applyMode)
+watch(() => props.station, placeStation)
 watch(
   () => props.range,
   ([lo, hi]) => {
@@ -286,6 +350,9 @@ watch(
   position: absolute;
   inset: 0;
   cursor: crosshair;
+}
+.viewer.grab {
+  cursor: ew-resize;
 }
 canvas {
   display: block;

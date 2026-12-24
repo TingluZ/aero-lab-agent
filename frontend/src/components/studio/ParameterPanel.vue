@@ -27,9 +27,9 @@
         />
       </div>
     </div>
+    <div v-if="outside" class="hint warn">Outside training range</div>
     <div class="foot">
       <span class="code num">{{ code }}</span>
-      <span :class="['hint', { warn: outside }]">{{ outside ? 'Outside training range' : '' }}</span>
       <button class="btn primary" :disabled="disabled || busy" @click="run">
         {{ busy ? 'Running…' : 'Run surrogate' }}
       </button>
@@ -115,8 +115,8 @@ const run = () => emit('run', { airfoil: code.value, aoa_deg: values.aoa, u_inf:
 .params {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 14px 10px;
+  gap: 6px;
+  padding: 8px 14px;
   height: 100%;
   overflow-y: auto;
 }
@@ -160,13 +160,9 @@ const run = () => emit('run', { airfoil: code.value, aoa_deg: values.aoa, u_inf:
   padding-top: 4px;
   gap: 8px;
 }
-.foot .hint {
-  white-space: nowrap;
-  flex: 1;
-}
 .hint {
   font-size: 11px;
-  color: var(--text-3);
+  line-height: 14px;
 }
 .hint.warn {
   color: var(--warn);

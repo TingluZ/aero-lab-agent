@@ -3,7 +3,17 @@
   <aside class="tree">
     <div class="head">
       <span class="eyebrow">Studies</span>
-      <button class="btn ghost icon" title="New study" @click="emit('new-study')">＋</button>
+      <span class="tools">
+        <button class="btn ghost icon" title="New study" @click="emit('new-study')">＋</button>
+        <button
+          class="btn ghost icon"
+          title="Hide studies"
+          aria-label="Hide studies"
+          @click="emit('hide')"
+        >
+          «
+        </button>
+      </span>
     </div>
     <div class="scroll">
       <div v-for="s in studies" :key="s.id" class="study">
@@ -58,6 +68,7 @@ defineProps<{
   agentModel: string | null
 }>()
 const emit = defineEmits<{
+  hide: []
   'select-study': [id: number]
   'select-case': [id: number]
   'new-study': []
@@ -77,6 +88,9 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: space-between;
   padding: 10px 10px 6px 14px;
+}
+.tools {
+  display: flex;
 }
 .icon {
   width: 26px;

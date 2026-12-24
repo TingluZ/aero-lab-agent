@@ -75,7 +75,7 @@ function render() {
   chart.setOption(
     {
       animation: false,
-      grid: { left: 44, right: 14, top: 26, bottom: 30 },
+      grid: { left: 48, right: 14, top: 8, bottom: 30 },
       legend: { show: false },
       tooltip: {
         ...tooltipStyle,
@@ -96,8 +96,9 @@ function render() {
         type: 'value',
         name: 'Cp',
         inverse: true,
-        nameLocation: 'start',
-        nameGap: 8
+        nameLocation: 'middle',
+        nameGap: 32,
+        axisLabel: { ...axisStyle.axisLabel, hideOverlap: true }
       },
       series
     },
@@ -121,22 +122,21 @@ watch(() => [props.surface, props.baseline], render)
 
 <style scoped>
 .wrap {
-  position: relative;
-  width: 100%;
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 .chart {
-  width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
 }
 .legend {
-  position: absolute;
-  top: 2px;
-  right: 10px;
-  z-index: 1;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 12px;
+  gap: 2px 12px;
+  padding: 4px 12px 0;
   font-size: 11px;
   color: var(--text-2);
   white-space: nowrap;

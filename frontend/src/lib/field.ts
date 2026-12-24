@@ -46,6 +46,10 @@ export const QUANTITIES: QuantityDef[] = [
   }
 ]
 
+// Where the profile line may sit: from just ahead of the nose to near the window's right edge.
+export const STATION_MIN = -0.2
+export const STATION_MAX = 1.45
+
 export function decodeFloat32(b64: string): Float32Array {
   const bin = atob(b64)
   const bytes = new Uint8Array(bin.length)
@@ -96,6 +100,28 @@ export class FlowField {
       return out
     }
     return this.raw[key] ?? new Float32Array(n).fill(NaN)
+  }
+
+  /** Values up the grid column nearest to x, as [y, value]; null inside the airfoil, so a line
+   *  breaks there. `body` is the airfoil's extent on that column. Reads grid points directly:
+   *  bilinear sampling would lose the points next to the wall. */
+  profile(
+    key: string,
+    x: number
+  ): { points: [number, number | null][]; body: [number, number] | null } {
+    const { values } = this.scalar(key)
+    const { x0, x1, y0, y1, nx, ny } = this.grid
+    const i = Math.max(0, Math.min(nx - 1, Math.round(((x - x0) / (x1 - x0)) * (nx - 1))))
+    const points: [number, number | null][] = []
+    let body: [number, number] | null = null
+    for (let j = 0; j < ny; j++) {
+      const y = y0 + (j / (ny - 1)) * (y1 - y0)
+      const v = values[j * nx + i]!
+      const fluid = Number.isFinite(v)
+      points.push([y, fluid ? v : null])
+      if (!fluid) body = [body ? body[0] : y, y]
+    }
+    return { points, body }
   }
 
   /** Bilinear sample at (x, y); NaN outside the grid or next to the body. */
