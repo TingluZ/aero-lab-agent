@@ -39,6 +39,7 @@ class Monitor:
         self.cap = cap
         self.max_points = max_points
         self.started = time.monotonic()
+        self.earlier_s = 0.0  # time spent before this process picked the run up (a continued run)
         self.stage = "meshing"
         self.end = None  # current segment's endTime
         self.iterations: list[int] = []
@@ -105,6 +106,26 @@ class Monitor:
             series.append(self._row.get(name))
         self._row = {}
 
+    # --- carrying a run over to a later one ---------------------------------------------------
+    def dump(self) -> dict:
+        """The residual history, to store with a run that may be continued. Cl and Cd need no
+        copy: forceCoeffs keeps them in the case directory."""
+        self._close_row_if_done()
+        return {
+            "iterations": self.iterations,
+            "residuals": self.residuals,
+            "elapsed_s": self.elapsed_s,
+        }
+
+    def restore(self, saved: dict) -> None:
+        self.iterations = list(saved["iterations"])
+        self.residuals = {k: list(v) for k, v in saved["residuals"].items()}
+        self.earlier_s = saved["elapsed_s"]
+
+    @property
+    def elapsed_s(self) -> float:
+        return self.earlier_s + time.monotonic() - self.started
+
     # --- what listeners get ------------------------------------------------------------------
     @property
     def iteration(self) -> int:
@@ -135,7 +156,7 @@ class Monitor:
             "iteration": self.iteration,
             "end": self.end,
             "cap": self.cap,
-            "elapsed_s": round(time.monotonic() - self.started, 1),
+            "elapsed_s": round(self.elapsed_s, 1),
             "residuals": residuals,
             "forces": forces,
             **self.extra,

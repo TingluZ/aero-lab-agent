@@ -16,8 +16,11 @@ the last `average_window` iterations are compared with the window before; the ru
 they agree within `max_cl_drift` / `max_cd_drift`. The answer is the last window's mean. A run
 that reaches the cap without settling still returns its numbers but is marked not converged,
 and the caller decides what to do with it: the worker refuses to store it as a verification.
+With `keep_dir` set, such a run's case directory is kept there (SolverRun.state names it) and
+`resume()` carries on from its last iteration instead of paying for the first ones again.
 """
 
+import json
 import logging
 import re
 import shlex
@@ -26,7 +29,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import logfire
@@ -55,6 +58,7 @@ class SolverRun:
     converged: bool
     fields_path: str | None
     meta: dict = field(default_factory=dict)
+    state: str | None = None  # an unsettled run's directory in keep_dir, for resume()
 
 
 @dataclass
@@ -70,6 +74,7 @@ class OpenFoamRunner:
     max_cl_drift: float = 0.005  # |mean Cl of last window - mean of the one before|
     max_cd_drift: float = 0.02  # same for Cd, relative
     work_dir: Path | None = None  # where case directories go; a temp dir when None
+    keep_dir: Path | None = None  # where unsettled runs are kept for resume(); None = not kept
     keep_case: bool = False  # keep the case directory after the run (debugging)
     poll_seconds: float = 3.0  # how often a running solver's progress is read and reported
 
@@ -143,115 +148,214 @@ class OpenFoamRunner:
         aoa_deg: float,
         u_inf: float,
         *,
+        iterations: int | None = None,
         fields_dir: Path | None = None,
         timeout: float = 4 * 3600,
         progress: Callable[[dict], None] | None = None,
     ) -> SolverRun:
-        """`progress`, if given, is called with a Monitor snapshot at each stage and every
-        `poll_seconds` while simpleFoam runs (residual and Cl/Cd histories, iteration, stage)."""
+        """`iterations` is this run's cap (the runner's own by default). `progress`, if given,
+        is called with a Monitor snapshot at each stage and every `poll_seconds` while
+        simpleFoam runs (residual and Cl/Cd histories, iteration, stage)."""
+        cap = iterations or self.iterations
         base = Path(self.work_dir) if self.work_dir else Path(tempfile.gettempdir())
         base.mkdir(parents=True, exist_ok=True)
         case_dir = Path(tempfile.mkdtemp(prefix="case-", dir=base))
-        started = time.perf_counter()
-        timings = {}
-        monitor = Monitor(case_dir, cap=self.iterations)
-
-        def report(stage: str | None = None) -> None:
-            if stage:
-                monitor.stage = stage
-            monitor.poll()
-            if progress is not None:
-                progress(monitor.snapshot())
-
+        work = _Work(self, case_dir, Monitor(case_dir, cap=cap), progress)
+        first = min(self.first_segment, cap)
         try:
-            report("meshing")
+            work.report("meshing")
             info = write_case(
-                case_dir,
-                foil,
-                aoa_deg,
-                u_inf,
-                self.level,
-                iterations=min(self.first_segment, self.iterations),
-                procs=self.procs,
+                case_dir, foil, aoa_deg, u_inf, self.level, iterations=first, procs=self.procs
             )
-
-            def step(name: str, command: str, limit: float = 600) -> str:
-                t0 = time.perf_counter()
-                if name != "simpleFoam":
-                    report(name)
-                with logfire.span("openfoam {step}", step=name, command=command):
-                    watch = report if name == "simpleFoam" else None
-                    out = self._run(case_dir, command, name, limit, watch=watch)
-                timings[name] = round(time.perf_counter() - t0, 2)
-                return out
-
-            mesh_report = _check_mesh(step("checkMesh", "checkMesh"))
-            step("potentialFoam", "potentialFoam -initialiseUBCs")
+            mesh_report = _check_mesh(work.step("checkMesh", "checkMesh"))
+            work.step("potentialFoam", "potentialFoam -initialiseUBCs")
             if self.procs > 1:
-                step("decomposePar", "decomposePar -force")
-            # Run in segments: stop once the windowed means of Cl and Cd stop drifting, or at
-            # the cap. Some cases never go fully steady (Cl wobbles with a period of ~150
-            # iterations around a mean that matches AirfRANS); their mean still settles.
-            end, out = min(self.first_segment, self.iterations), ""
-            while True:
-                _set_end_time(case_dir, end)
-                monitor.follow(case_dir / "log.simpleFoam", end)
-                report()
-                out = step("simpleFoam", self._mpi("simpleFoam"), timeout)
-                report()  # the segment's last iterations
-                coeffs = read_force_coeffs(case_dir)
-                iterations = int(coeffs["Time"][-1])
-                settled, stats = self._settled(coeffs)
-                # what the stopping rule saw, for the progress view
-                monitor.extra = {
-                    "cl_drift": _finite(stats["cl_drift"]),
-                    "cd_drift": _finite(stats["cd_drift"]),
-                    "max_cl_drift": self.max_cl_drift,
-                    "max_cd_drift": self.max_cd_drift,
-                    "average_window": self.average_window,
-                }
-                # stopping short of endTime means residualControl was met: the flow is steady
-                if settled or iterations < end or end >= self.iterations:
-                    break
-                end = min(end + self.segment, self.iterations)
-            if self.procs > 1:
-                step("reconstructPar", "reconstructPar -latestTime")
-            step("postProcess", "postProcess -func writeCellCentres -latestTime")
-
-            window = slice(-min(self.average_window, len(coeffs["Cl"])), None)
-            cl, cd = float(coeffs["Cl"][window].mean()), float(coeffs["Cd"][window].mean())
-            # an airfoil can't make |Cl| > 4 or negative drag: the solution has blown up
-            if not (np.isfinite(cl) and np.isfinite(cd)) or abs(cl) > 4 or cd <= 0:
-                raise SolverError(f"simpleFoam diverged (Cl {cl:.3g}, Cd {cd:.3g})")
-            converged = settled or (iterations < end and stats["cl_drift"] <= self.max_cl_drift)
-
-            report("saving fields")
-            fields_path, surface = None, {}
-            latest = _latest_time(case_dir)
-            if fields_dir is not None:
-                fields_path, surface = _save_fields(
-                    case_dir / latest, foil, u_inf, fields_dir, self.level.name
-                )
-
-            meta = {
-                "solver": "simpleFoam (k-omega SST)",
-                "openfoam": _version(out),
-                "mesh": {**info, **mesh_report},
-                "iterations": iterations,
-                "converged": converged,
-                **stats,
-                "residuals": final_residuals(out),
-                "cd_pressure": _tail_mean(coeffs, "Cd(p)", window),
-                "procs": self.procs,
-                "timings_s": timings,
-                "wall_time_s": round(time.perf_counter() - started, 1),
-                "cpu_minutes": round((time.perf_counter() - started) * self.procs / 60, 1),
-                **surface,
-            }
-            return SolverRun(cl, cd, converged, fields_path, meta)
+                work.step("decomposePar", "decomposePar -force")
+            work.mesh = {**info, **mesh_report}
+            result = self._solve(work, foil, u_inf, first, cap, fields_dir, timeout)
+            if not result.converged and self.keep_dir is not None:
+                result.state = self._keep(case_dir)
+            return result
         finally:
             if not self.keep_case:
-                shutil.rmtree(case_dir, ignore_errors=True)
+                shutil.rmtree(case_dir, ignore_errors=True)  # already moved if it was kept
+
+    def resume(
+        self,
+        state: str,
+        foil: NacaAirfoil,
+        u_inf: float,
+        *,
+        iterations: int,
+        fields_dir: Path | None = None,
+        timeout: float = 4 * 3600,
+        progress: Callable[[dict], None] | None = None,
+    ) -> SolverRun:
+        """Continue a kept run up to `iterations` in total, in its own directory. That stays in
+        place whatever happens (a stopped worker can resume again); the owner deletes it."""
+        case_dir = Path(self.keep_dir or "") / state
+        if self.keep_dir is None or not (case_dir / STATE_FILE).exists():
+            raise SolverError("The saved solver state is gone. Run this case again from the start.")
+        saved = json.loads((case_dir / STATE_FILE).read_text())
+        # The mesh is already split for the ranks the run started with, and that can't change now.
+        runner = replace(self, procs=saved["procs"], level=LEVELS[saved["level"]])
+        monitor = Monitor(case_dir, cap=iterations)
+        monitor.restore(saved["monitor"])
+        work = _Work(runner, case_dir, monitor, progress, saved["mesh"], saved["timings"])
+        _drop_old_times(case_dir)
+        done = int(float(_latest_time(case_dir / "processor0" if runner.procs > 1 else case_dir)))
+        if done >= iterations:
+            raise SolverError(f"This run already did {done} iterations; ask for more than that.")
+        first = min(done + self.segment, iterations)
+        work.report("resuming")
+        result = runner._solve(work, foil, u_inf, first, iterations, fields_dir, timeout)
+        result.state = None if result.converged else state
+        return result
+
+    def _keep(self, case_dir: Path) -> str:
+        """Move an unsettled run out of the scratch directory."""
+        _drop_old_times(case_dir)
+        keep_dir = Path(self.keep_dir)
+        keep_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(case_dir), str(keep_dir / case_dir.name))
+        return case_dir.name
+
+    def _solve(
+        self,
+        work: "_Work",
+        foil: NacaAirfoil,
+        u_inf: float,
+        end: int,
+        cap: int,
+        fields_dir: Path | None,
+        timeout: float,
+    ) -> SolverRun:
+        """Iterate to `end`, then in segments until the forces settle or `cap`; then the answer."""
+        case_dir, monitor = work.case_dir, work.monitor
+        # Run in segments: stop once the windowed means of Cl and Cd stop drifting, or at
+        # the cap. Some cases never go fully steady (Cl wobbles with a period of ~150
+        # iterations around a mean that matches AirfRANS); their mean still settles.
+        while True:
+            _set_end_time(case_dir, end)
+            monitor.follow(case_dir / "log.simpleFoam", end)
+            work.report()
+            out = work.step("simpleFoam", self._mpi("simpleFoam"), timeout)
+            work.report()  # the segment's last iterations
+            coeffs = read_force_coeffs(case_dir)
+            iterations = int(coeffs["Time"][-1])
+            settled, stats = self._settled(coeffs)
+            # what the stopping rule saw, for the progress view
+            monitor.extra = {
+                "cl_drift": _finite(stats["cl_drift"]),
+                "cd_drift": _finite(stats["cd_drift"]),
+                "max_cl_drift": self.max_cl_drift,
+                "max_cd_drift": self.max_cd_drift,
+                "average_window": self.average_window,
+            }
+            work.save_state()
+            # stopping short of endTime means residualControl was met: the flow is steady
+            if settled or iterations < end or end >= cap:
+                break
+            end = min(end + self.segment, cap)
+        if self.procs > 1:
+            work.step("reconstructPar", "reconstructPar -latestTime")
+        work.step("postProcess", "postProcess -func writeCellCentres -latestTime")
+
+        window = slice(-min(self.average_window, len(coeffs["Cl"])), None)
+        cl, cd = float(coeffs["Cl"][window].mean()), float(coeffs["Cd"][window].mean())
+        # an airfoil can't make |Cl| > 4 or negative drag: the solution has blown up
+        if not (np.isfinite(cl) and np.isfinite(cd)) or abs(cl) > 4 or cd <= 0:
+            raise SolverError(f"simpleFoam diverged (Cl {cl:.3g}, Cd {cd:.3g})")
+        converged = settled or (iterations < end and stats["cl_drift"] <= self.max_cl_drift)
+
+        fields_path, surface = None, {}
+        if converged:  # an unsettled run's fields are not an answer: don't store them
+            work.report("saving fields")
+            if fields_dir is not None:
+                fields_path, surface = _save_fields(
+                    case_dir / _latest_time(case_dir), foil, u_inf, fields_dir, self.level.name
+                )
+
+        meta = {
+            "solver": "simpleFoam (k-omega SST)",
+            "openfoam": _version(out),
+            "mesh": work.mesh,
+            "iterations": iterations,
+            "converged": converged,
+            **stats,
+            "residuals": final_residuals(out),
+            "cd_pressure": _tail_mean(coeffs, "Cd(p)", window),
+            "procs": self.procs,
+            "timings_s": work.timings,
+            "wall_time_s": round(monitor.elapsed_s, 1),
+            "cpu_minutes": round(monitor.elapsed_s * self.procs / 60, 1),
+            **surface,
+        }
+        return SolverRun(cl, cd, converged, fields_path, meta)
+
+
+STATE_FILE = "aero-lab-state.json"  # what resume() needs besides OpenFOAM's own files
+
+
+@dataclass
+class _Work:
+    """One run in progress: its directory, monitor and step timings."""
+
+    runner: OpenFoamRunner
+    case_dir: Path
+    monitor: Monitor
+    progress: Callable[[dict], None] | None = None
+    mesh: dict = field(default_factory=dict)
+    timings: dict = field(default_factory=dict)  # seconds per step, summed over segments
+
+    def report(self, stage: str | None = None) -> None:
+        if stage:
+            self.monitor.stage = stage
+        self.monitor.poll()
+        if self.progress is not None:
+            self.progress(self.monitor.snapshot())
+
+    def step(self, name: str, command: str, limit: float = 600) -> str:
+        t0 = time.perf_counter()
+        solving = name == "simpleFoam"
+        if not solving:
+            self.report(name)
+        with logfire.span("openfoam {step}", step=name, command=command):
+            watch = self.report if solving else None
+            out = self.runner._run(self.case_dir, command, name, limit, watch=watch)
+        self.timings[name] = round(self.timings.get(name, 0) + time.perf_counter() - t0, 2)
+        return out
+
+    def save_state(self) -> None:
+        state = {
+            "procs": self.runner.procs,
+            "level": self.runner.level.name,
+            "mesh": self.mesh,
+            "timings": self.timings,
+            "monitor": self.monitor.dump(),
+        }
+        # write then rename, so a worker stopped here can't leave half a file
+        tmp = self.case_dir / f"{STATE_FILE}.tmp"
+        tmp.write_text(json.dumps(state))
+        tmp.replace(self.case_dir / STATE_FILE)
+
+
+def _drop_old_times(case_dir: Path) -> None:
+    """Delete all written times but the start and the newest: each segment leaves one behind."""
+    for root in [case_dir, *case_dir.glob("processor*")]:
+        times = [p for p in root.iterdir() if p.is_dir() and _as_number(p.name)]
+        newest = max(times, key=lambda p: float(p.name), default=None)
+        for p in times:
+            if p != newest:
+                shutil.rmtree(p)
+
+
+def _as_number(name: str) -> float | None:
+    """The time a directory name stands for; None for other names and for the initial 0."""
+    try:
+        return float(name) or None
+    except ValueError:
+        return None
 
 
 def _set_end_time(case_dir: Path, end: int) -> None:

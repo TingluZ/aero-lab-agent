@@ -63,5 +63,14 @@ class Job(Base):
     # stage, iteration, residual and Cl/Cd histories. Kept after the run, so a failed run
     # still shows why it failed.
     progress: Mapped[dict | None] = mapped_column(JSON)
+    # Iteration cap in total, counting those before a continue. None: OPENFOAM_ITERATIONS.
+    max_iterations: Mapped[int | None] = mapped_column()
+    # A run that hit its cap unsettled leaves its solver state on the worker's disk under this
+    # name. Continuing hands it to the new job, which then resumes instead of starting over.
+    saved_state: Mapped[str | None] = mapped_column(String(100))
+
+    @property
+    def can_continue(self) -> bool:
+        return self.status == "failed" and self.saved_state is not None
 
     case: Mapped["Case"] = relationship(back_populates="jobs")

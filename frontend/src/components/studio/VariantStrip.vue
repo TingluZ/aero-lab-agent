@@ -52,10 +52,18 @@
           Verify CFD
         </button>
         <button
-          v-if="cfd(c).state === 'failed'"
+          v-if="c.jobs.at(-1)?.can_continue"
           class="btn ghost"
-          title="Queue the OpenFOAM run again"
-          @click.stop="emit('verify', c.id)"
+          :title="`Go on from where the run stopped, for ${CONTINUE_BY} more iterations. Other amounts are under CFD run.`"
+          @click.stop="emit('verify', c.id, { continue_by: CONTINUE_BY })"
+        >
+          Continue
+        </button>
+        <button
+          v-else-if="cfd(c).state === 'failed'"
+          class="btn ghost"
+          title="Open CFD run to choose an iteration limit and run it again"
+          @click.stop="emit('open-cfd', c.id)"
         >
           Retry
         </button>
@@ -74,10 +82,16 @@
 import TrustBadge from './TrustBadge.vue'
 import { airfoilOutline } from '@/lib/naca'
 import { coeff, dragNote, fmt, latest } from '@/lib/trust'
-import type { Case } from '@/types/api'
+import { CONTINUE_BY } from '@/lib/cfd'
+import type { Case, VerifyOptions } from '@/types/api'
 
 const props = defineProps<{ cases: Case[]; selectedId: number | null; baselineId: number | null }>()
-const emit = defineEmits<{ select: [id: number]; baseline: [id: number]; verify: [id: number] }>()
+const emit = defineEmits<{
+  select: [id: number]
+  baseline: [id: number]
+  verify: [id: number, options?: VerifyOptions]
+  'open-cfd': [id: number]
+}>()
 
 // The newest OpenFOAM job of a case, as the card shows it.
 function cfd(c: Case): {

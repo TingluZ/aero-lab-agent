@@ -233,7 +233,14 @@
                 :baseline-label="baselineLabel"
               />
             </template>
-            <ConvergenceChart v-else-if="chartTab === 'cfd'" :conv="convergence" />
+            <ConvergenceChart
+              v-else-if="chartTab === 'cfd'"
+              :key="`${caseId}:${selected?.jobs.at(-1)?.id}`"
+              :conv="convergence"
+              :job="selected?.jobs.at(-1)"
+              :disabled="!selected"
+              @run="caseId != null && verify(caseId, $event)"
+            />
             <LiftCurve v-else :cases="cases" :selected-id="caseId" @select="selectCase" />
           </div>
         </div>
@@ -247,6 +254,7 @@
           @select="selectCase"
           @baseline="setBaseline"
           @verify="verify"
+          @open-cfd="openCfd"
         />
       </section>
 
@@ -345,7 +353,15 @@ import { cssGradient } from '@/lib/colormap'
 import { useLayout } from '@/lib/layout'
 import { airfoilOutline } from '@/lib/naca'
 import { caseLabel, coeff, fmt, latest, reynolds } from '@/lib/trust'
-import type { Case, Convergence, FieldPayload, Job, Message, Study } from '@/types/api'
+import type {
+  Case,
+  Convergence,
+  FieldPayload,
+  Job,
+  Message,
+  Study,
+  VerifyOptions
+} from '@/types/api'
 
 const { userInfo } = useUser()
 const route = useRoute()
@@ -635,8 +651,13 @@ async function sendChat(text: string) {
   }
 }
 
-async function verify(id: number) {
-  const res = await verifyCaseApi(id)
+async function openCfd(id: number) {
+  await selectCase(id)
+  if (caseId.value === id) chartTab.value = 'cfd'
+}
+
+async function verify(id: number, options?: VerifyOptions) {
+  const res = await verifyCaseApi(id, options)
   if (res.code === 200) {
     ElMessage.success('OpenFOAM run queued. Its progress shows under CFD run.')
     if (studyId.value) await selectStudy(studyId.value, id)

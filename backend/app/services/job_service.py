@@ -4,6 +4,9 @@ On PostgreSQL the claim uses SELECT ... FOR UPDATE SKIP LOCKED, so two workers n
 same job. SQLite (tests) has no row locks and ignores it; tests run one worker.
 """
 
+import shutil
+from pathlib import Path
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -40,9 +43,35 @@ def requeue_stale_jobs(db: Session, max_attempts: int = 3) -> list[Job]:
             job.case.status = "verify_failed"
         else:
             job.status = "queued"
-            job.progress = None
+            if job.saved_state is None:  # a continued run resumes, so its curves still hold
+                job.progress = None
     db.commit()
     return stale
+
+
+def prune_saved_states(db: Session, keep_dir: Path, limit: int) -> None:
+    """Delete solver states nobody can continue: from a run that is no longer its case's newest,
+    beyond the `limit` newest, or whose job is gone (study deleted). A queued job's state stays:
+    it is about to be resumed. Run by the worker, the only one that sees the files."""
+    holders = db.execute(
+        select(Job).where(Job.saved_state.is_not(None)).order_by(Job.id.desc())
+    ).scalars()
+    kept: set[str] = set()
+    idle = 0
+    for job in holders:
+        if job.status in ("queued", "running"):
+            kept.add(job.saved_state)
+            continue
+        idle += 1
+        if job.id == job.case.jobs[-1].id and idle <= limit:
+            kept.add(job.saved_state)
+        else:
+            job.saved_state = None
+    db.commit()
+    if keep_dir.is_dir():
+        for path in keep_dir.iterdir():
+            if path.name not in kept:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def finish_job(db: Session, job: Job, *, error: str | None = None) -> None:
