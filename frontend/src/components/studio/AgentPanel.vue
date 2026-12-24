@@ -4,7 +4,12 @@
   <aside class="agent">
     <div class="head">
       <span class="eyebrow">Agent</span>
-      <button class="btn ghost" :disabled="!studyId" @click="emit('new-chat')">New chat</button>
+      <span class="tools">
+        <button class="btn ghost" :disabled="!studyId" @click="emit('new-chat')">New chat</button>
+        <button class="btn ghost" title="Hide agent" aria-label="Hide agent" @click="emit('hide')">
+          »
+        </button>
+      </span>
     </div>
     <div ref="scroller" class="scroll">
       <div v-if="!messages.length" class="intro">
@@ -110,7 +115,12 @@ const props = defineProps<{
   sending: boolean
   agentModel: string | null
 }>()
-const emit = defineEmits<{ send: [text: string]; 'new-chat': []; 'select-case': [id: number] }>()
+const emit = defineEmits<{
+  send: [text: string]
+  'new-chat': []
+  'select-case': [id: number]
+  hide: []
+}>()
 const draft = ref('')
 const scroller = ref<HTMLDivElement>()
 const suggestions = [
@@ -158,6 +168,9 @@ watch(
 </script>
 
 <style scoped>
+.tools {
+  display: flex;
+}
 /* drag not validated: muted, dotted underline, the note on hover */
 td.unverified {
   opacity: 0.6;

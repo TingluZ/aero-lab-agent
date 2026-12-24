@@ -104,6 +104,20 @@ function duration(s: number) {
   return m ? `${m} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`
 }
 
+// Whole decades around the residuals, labelled every second one when there are many.
+function decades(series: echarts.EChartsCoreOption[]) {
+  const exps = series
+    .filter((s) => s.yAxisIndex === 0)
+    .flatMap((s) => s.data as [number, number | null][])
+    .flatMap(([, v]) => (v ? [Math.log10(v)] : []))
+  if (!exps.length) return {}
+  const lo = Math.floor(exps.reduce((a, b) => Math.min(a, b)))
+  const hi = Math.max(lo + 1, Math.ceil(exps.reduce((a, b) => Math.max(a, b))))
+  const interval = Math.ceil((hi - lo) / 5)
+  const top = lo + interval * Math.ceil((hi - lo) / interval)
+  return { min: 10 ** lo, max: 10 ** top, interval }
+}
+
 function render() {
   if (!chart || !hasData.value) return
   const r = p.value.residuals
@@ -173,7 +187,12 @@ function render() {
     max: xMax,
     name: 'iteration',
     nameLocation: 'middle',
-    nameGap: 18
+    nameGap: 18,
+    axisLabel: {
+      ...axisStyle.axisLabel,
+      hideOverlap: true,
+      formatter: (v: number) => (v >= 1000 ? `${+(v / 1000).toFixed(2)}k` : `${v}`)
+    }
   })
   const y = (gridIndex: number, extra: object) => ({
     ...axisStyle,
@@ -211,8 +230,10 @@ function render() {
       yAxis: [
         y(0, {
           type: 'log',
+          ...decades(series),
           axisLabel: {
             ...axisStyle.axisLabel,
+            hideOverlap: true,
             formatter: (v: number) => `1e${Math.round(Math.log10(v))}`
           }
         }),
@@ -254,12 +275,12 @@ watch(hasData, () => requestAnimationFrame(() => (chart?.resize(), render())))
 .head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   padding: 4px 8px 2px;
   font-size: 11.5px;
   color: var(--text-2);
   white-space: nowrap;
-  overflow: hidden;
 }
 .head b {
   color: var(--text);
@@ -331,9 +352,12 @@ watch(hasData, () => requestAnimationFrame(() => (chart?.resize(), render())))
   margin: 0 8px 2px;
   font-size: 11.5px;
   color: var(--bad);
-  white-space: nowrap;
+  /* wraps; a very long message stops at three lines, with the whole text on hover */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .chart {
   flex: 1;

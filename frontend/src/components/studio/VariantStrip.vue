@@ -127,13 +127,14 @@ const tone = (d: number | null, higherIsBetter: boolean) =>
 .strip {
   display: flex;
   gap: 10px;
-  overflow-x: auto;
+  overflow: auto;
   padding: 10px 12px 12px;
   height: 100%;
 }
 .card {
   flex: none;
-  width: 196px;
+  width: 236px;
+  min-height: max-content; /* a short strip scrolls instead of spilling out of the card */
   padding: 10px 11px;
   border: 1px solid var(--line);
   border-radius: 8px;

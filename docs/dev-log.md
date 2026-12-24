@@ -2,6 +2,28 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-24 · Studio: chart follows the variable, movable panels, base line fix
+
+**Built**
+- Base line bug: the base's field was fetched only when the base was set or a study opened, and
+  skipped if the base was on screen at that moment, so the next case had no dashed line. The
+  Studio now loads it whenever the base (or its best source) changes and keeps it.
+- `ProfileChart.vue`: with |U|, Ux, Uy or nut selected, the first chart tab shows that quantity
+  along a vertical line at a chosen x/c (slider, or drag the line on the 2D view), base dashed.
+  These are zero on the wall, so a surface curve would be flat. The grid step is 0.005 chord:
+  good for wake and outer flow, a few points at most in the boundary layer, and the chart says so.
+- `lib/layout.ts`, `PanelDivider.vue`: Studies and Agent hide to a strip; dividers resize every
+  panel (double-click resets); sizes are kept in localStorage and clamped to the window.
+- Overlaps: Cp legend on its own row, wrapped status and error text on CFD run, `1k` iteration
+  labels, whole-decade residual labels, training-range warning on its own line, wider cards.
+- The 2D view draws the airfoil flat. As an extruded wing in perspective it drew about 16% too
+  large and covered the field next to the wall.
+
+**Checked**: type-check and build; in Chromium at 1440x800 and 1100x640 with real GNN fields:
+the base-line case above, dragging the profile line and every divider, layout after a reload.
+
+**Next**: a user-set iteration cap and continuing an unsettled OpenFOAM run.
+
 ## 2026-12-23 · Live CFD progress, tracing, Cp legend
 
 **Built**
