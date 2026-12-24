@@ -27,12 +27,25 @@ class ResultOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# the bulky parts of Job.progress, served only by GET /cases/{id}/convergence
+PROGRESS_HISTORY_KEYS = ("residuals", "forces")
+
+
 class JobOut(BaseModel):
     id: int
     kind: str
     status: str
     error: str | None
     attempts: int
+    progress: dict | None = None  # stage, iteration, end, cap, elapsed_s, drift (no history)
+    update_time: datetime
+
+    @field_validator("progress")
+    @classmethod
+    def summary_only(cls, value: dict | None) -> dict | None:
+        if not value:
+            return value
+        return {k: v for k, v in value.items() if k not in PROGRESS_HISTORY_KEYS}
 
     model_config = ConfigDict(from_attributes=True)
 

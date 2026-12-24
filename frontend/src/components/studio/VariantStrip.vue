@@ -35,14 +35,33 @@
         <button v-if="c.id !== baselineId" class="btn ghost" @click.stop="emit('baseline', c.id)">
           Set base
         </button>
+        <span
+          v-if="cfd(c).state !== 'none'"
+          :class="['cfd', cfd(c).state]"
+          :title="cfd(c).title"
+          @click.stop="emit('select', c.id)"
+        >
+          <i v-if="cfd(c).state === 'running'" class="ring" />{{ cfd(c).label }}
+        </span>
         <button
+          v-else
           class="btn ghost"
-          :disabled="c.status === 'verifying'"
-          :title="'Queue an OpenFOAM run for this case'"
+          title="Queue an OpenFOAM run for this case"
           @click.stop="emit('verify', c.id)"
         >
-          {{ c.status === 'verifying' ? 'CFD queued' : 'Verify CFD' }}
+          Verify CFD
         </button>
+        <button
+          v-if="cfd(c).state === 'failed'"
+          class="btn ghost"
+          title="Queue the OpenFOAM run again"
+          @click.stop="emit('verify', c.id)"
+        >
+          Retry
+        </button>
+      </div>
+      <div v-if="cfd(c).state === 'running' && cfd(c).pct != null" class="cfd-bar">
+        <i :style="{ width: `${cfd(c).pct}%` }" />
       </div>
     </div>
     <div v-if="!cases.length" class="empty">
@@ -59,6 +78,31 @@ import type { Case } from '@/types/api'
 
 const props = defineProps<{ cases: Case[]; selectedId: number | null; baselineId: number | null }>()
 const emit = defineEmits<{ select: [id: number]; baseline: [id: number]; verify: [id: number] }>()
+
+// The newest OpenFOAM job of a case, as the card shows it.
+function cfd(c: Case): {
+  state: 'none' | 'queued' | 'running' | 'done' | 'failed'
+  label: string
+  title?: string
+  pct?: number | null
+} {
+  const j = c.jobs.at(-1)
+  if (!j) return { state: 'none', label: '' }
+  const p = j.progress ?? {}
+  if (j.status === 'queued') return { state: 'queued', label: 'CFD queued' }
+  if (j.status === 'running') {
+    const it = p.iteration
+    return {
+      state: 'running',
+      label: it ? `CFD it ${it.toLocaleString()}` : 'CFD starting',
+      title: 'OpenFOAM is running: open CFD run under the charts for its convergence',
+      pct: it && p.cap ? Math.min(100, (100 * it) / p.cap) : null
+    }
+  }
+  if (j.status === 'failed')
+    return { state: 'failed', label: 'CFD failed', title: j.error ?? 'The run failed.' }
+  return { state: 'done', label: 'CFD done', title: "Converged; coefficients are OpenFOAM's" }
+}
 
 const silhouette = (code: string) =>
   airfoilOutline(code, 30)
@@ -183,6 +227,56 @@ const tone = (d: number | null, higherIsBetter: boolean) =>
   height: 22px;
   padding: 0 6px;
   font-size: 11px;
+}
+.cfd {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--text-2);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+}
+.cfd.running {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+}
+.cfd.failed {
+  color: var(--bad);
+  cursor: help;
+}
+.cfd.done {
+  color: var(--ok);
+}
+.ring {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cfd-bar {
+  height: 2px;
+  margin-top: 4px;
+  background: var(--line-2);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.cfd-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.6s ease;
 }
 .empty {
   color: var(--text-3);

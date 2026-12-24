@@ -12,13 +12,16 @@ calibration (scripts/gate_curve.py) and the UI read.
 
 import logging
 import time
+from collections.abc import Callable
 from typing import Protocol
+
+import logfire
 
 from app.config import settings
 from app.database import SessionLocal
 from app.models.case import Case, Result
 from app.observability import setup_tracing
-from app.services.job_service import claim_next_job, finish_job
+from app.services.job_service import claim_next_job, finish_job, requeue_stale_jobs
 from app.surrogate.naca import parse_naca
 
 log = logging.getLogger("worker")
@@ -29,13 +32,13 @@ SOLVER_SOURCES = ("openfoam",)
 class Solver(Protocol):
     name: str
 
-    def solve(self, case: Case) -> Result: ...
+    def solve(self, case: Case, progress: Callable[[dict], None] | None = None) -> Result: ...
 
 
 class NotConfiguredSolver:
     name = "none"
 
-    def solve(self, case: Case) -> Result:
+    def solve(self, case: Case, progress: Callable[[dict], None] | None = None) -> Result:
         raise RuntimeError(
             "No CFD solver is configured: run the worker with SOLVER=openfoam "
             "(docker compose does this in the worker container)."
@@ -59,9 +62,13 @@ class OpenFoamSolver:
         )
         self.fields_dir = fields_dir or settings.FIELDS_DIR
 
-    def solve(self, case: Case) -> Result:
+    def solve(self, case: Case, progress: Callable[[dict], None] | None = None) -> Result:
         run = self.runner.run(
-            parse_naca(case.airfoil), case.aoa_deg, case.u_inf, fields_dir=self.fields_dir
+            parse_naca(case.airfoil),
+            case.aoa_deg,
+            case.u_inf,
+            fields_dir=self.fields_dir,
+            progress=progress,
         )
         if not run.converged:
             raise RuntimeError(
@@ -114,30 +121,66 @@ def run_once(db, solver: Solver) -> bool:
     job = claim_next_job(db)
     if job is None:
         return False
+    case = job.case
     started = time.perf_counter()
-    try:
-        result = solver.solve(job.case)
-        score = score_surrogate(job.case, result)
-        result.meta = {**result.meta, "surrogate_score": score}
-        job.case.results.append(result)
-        job.case.trust = {
-            **job.case.trust,
-            "solver": {"source": result.source, "cl": result.cl, "cd": result.cd, **score},
-            # the reported Cd is now the solver's: no longer an unvalidated surrogate drag
-            "drag": {"validated": True, "detail": "Cd from the OpenFOAM check."},
-        }
-        finish_job(db, job)
-        log.info(
-            "job %s done in %.0f s: Cl %.3f Cd %.4f",
-            job.id,
-            time.perf_counter() - started,
-            result.cl,
-            result.cd,
-        )
-    except Exception as exc:  # a failed run must never kill the worker
-        db.rollback()
-        log.warning("job %s failed: %s", job.id, exc)
-        finish_job(db, job, error=str(exc))
+
+    def report(snapshot: dict) -> None:
+        # Commit each snapshot so the API (another process) sees it while the run goes on.
+        # Nothing else is pending in this session during a solve, so the commit is just this.
+        job.progress = snapshot
+        db.commit()
+
+    with logfire.span(
+        "openfoam check {airfoil} α={aoa_deg}° {u_inf} m/s",
+        job_id=job.id,
+        case_id=case.id,
+        airfoil=case.airfoil,
+        aoa_deg=case.aoa_deg,
+        u_inf=case.u_inf,
+        gate_verdict=case.trust.get("verdict"),
+        solver=solver.name,
+    ) as span:
+        try:
+            result = solver.solve(case, progress=report)
+            score = score_surrogate(case, result)
+            result.meta = {**result.meta, "surrogate_score": score}
+            case.results.append(result)
+            case.trust = {
+                **case.trust,
+                "solver": {"source": result.source, "cl": result.cl, "cd": result.cd, **score},
+                # the reported Cd is now the solver's: no longer an unvalidated surrogate drag
+                "drag": {"validated": True, "detail": "Cd from the OpenFOAM check."},
+            }
+            job.progress = {**(job.progress or {}), "stage": "done"}
+            finish_job(db, job)
+            span.set_attributes(
+                {
+                    "outcome": "done",
+                    "cl": result.cl,
+                    "cd": result.cd,
+                    "iterations": result.meta.get("iterations"),
+                    "wall_time_s": result.meta.get("wall_time_s"),
+                    "cl_drift": result.meta.get("cl_drift"),
+                    "surrogate_cl_error": score.get("cl_error"),
+                    "surrogate_bad": score.get("bad"),
+                    "gate_right": score.get("gate_right"),
+                }
+            )
+            log.info(
+                "job %s done in %.0f s: Cl %.3f Cd %.4f",
+                job.id,
+                time.perf_counter() - started,
+                result.cl,
+                result.cd,
+            )
+        except Exception as exc:  # a failed run must never kill the worker
+            db.rollback()
+            log.warning("job %s failed: %s", job.id, exc)
+            # keep the last snapshot: its curves show why the run failed
+            job.progress = {**(job.progress or {}), "stage": "failed"}
+            finish_job(db, job, error=str(exc))
+            span.set_attributes({"outcome": "failed", "error": str(exc)[:500]})
+            span.set_level("warn")
     return True
 
 
@@ -146,6 +189,9 @@ def main(poll_seconds: float = 2.0) -> None:
     setup_tracing("aero-lab-worker")
     solver = get_solver(settings.SOLVER)
     log.info("worker started, solver=%s", solver.name)
+    with SessionLocal() as db:
+        for job in requeue_stale_jobs(db):
+            log.warning("job %s was left running by a stopped worker: queued again", job.id)
     while True:
         with SessionLocal() as db:
             if not run_once(db, solver):

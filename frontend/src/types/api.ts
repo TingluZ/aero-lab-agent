@@ -23,12 +23,39 @@ export interface Result {
   create_time: string
 }
 
+// What the worker reports about a running (or finished) OpenFOAM run. Case lists carry this
+// summary; GET /api/cases/{id}/convergence adds the histories.
+export interface JobProgress {
+  stage?: string // meshing | checkMesh | potentialFoam | decomposePar | simpleFoam | ... | done | failed
+  iteration?: number
+  end?: number | null // current segment's last iteration
+  cap?: number // iteration cap
+  elapsed_s?: number
+  cl_drift?: number | null // the stopping rule: change in windowed mean Cl
+  cd_drift?: number | null
+  max_cl_drift?: number
+  max_cd_drift?: number
+  average_window?: number
+}
+
 export interface Job {
   id: number
   kind: string
-  status: string
+  status: string // queued | running | done | failed
   error: string | null
   attempts: number
+  progress?: JobProgress | null
+  update_time?: string
+}
+
+export interface Convergence {
+  job_id: number
+  status: string
+  error: string | null
+  progress: JobProgress & {
+    residuals?: { it: number[] } & Record<string, (number | null)[]>
+    forces?: { it: number[]; cl: number[]; cd: number[] }
+  }
 }
 
 export type TrustVerdict = 'trusted' | 'doubtful' | 'out_of_envelope'

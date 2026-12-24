@@ -219,8 +219,10 @@ class FakeRunner:
         self.out = SolverRun(cl, cd, converged, None, {"iterations": 900, "cl_drift": 0.001})
         self.calls = []
 
-    def run(self, foil, aoa_deg, u_inf, *, fields_dir=None):
+    def run(self, foil, aoa_deg, u_inf, *, fields_dir=None, progress=None):
         self.calls.append((foil.code, aoa_deg, u_inf))
+        if progress:
+            progress({"stage": "simpleFoam", "iteration": 900, "residuals": {"it": [900]}})
         return self.out
 
 
