@@ -255,7 +255,7 @@ import {
 } from '@/api/studies'
 import { autoRange, FlowField, outlineFromSurface, QUANTITIES } from '@/lib/field'
 import { cssGradient } from '@/lib/colormap'
-import { nacaOutline, parseNaca4 } from '@/lib/naca'
+import { airfoilOutline } from '@/lib/naca'
 import { caseLabel, coeff, fmt, latest, reynolds } from '@/lib/trust'
 import type { Case, Convergence, FieldPayload, Job, Message, Study } from '@/types/api'
 
@@ -292,8 +292,7 @@ const range = computed<[number, number]>(() =>
 )
 const outline = computed<[number, number][]>(() => {
   if (fieldPayload.value) return outlineFromSurface(fieldPayload.value.surface)
-  const g = selected.value && parseNaca4(selected.value.airfoil)
-  return g ? nacaOutline(g) : []
+  return selected.value ? airfoilOutline(selected.value.airfoil) : []
 })
 const agentModel = computed(
   () => [...messages.value].reverse().find((m) => m.role === 'assistant' && m.model)?.model ?? null

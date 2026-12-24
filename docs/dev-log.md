@@ -8,7 +8,7 @@ Newest first. One entry per working session: what changed, how it was checked, w
 - `app/cfd/monitor.py` follows a simpleFoam run (residuals from its log, Cl/Cd from
   forceCoeffs); the runner streams each command's log and reports every 3 s. The worker keeps
   the snapshot on `jobs.progress` (migration `2ae73a0a45d5`), including after a failure, and
-  re-queues jobs a stopped worker left running. `GET /cases/{id}/convergence`. Decision 0019.
+  re-queues jobs a stopped worker left running. `GET /cases/{id}/convergence`. Decision 0020.
 - Studio: a "CFD run" tab with residuals (log scale) and Cl/Cd, the two windows the stopping rule
   compares shaded, the stage, iteration against the cap, and the drift against its tolerance.
   The page polls while a run is open, toasts when one finishes or fails, and loads OpenFOAM's
@@ -27,6 +27,22 @@ real OpenFOAM (no install in this container) and Docker; Logfire sending (tests 
 
 **Next**: T rebuilds (`docker compose up --build`) and runs a case that should settle (e.g.
 NACA 3512 at 7°). The two failed 19.5° runs are past the training range and near stall.
+
+## 2026-12-23 · NACA 5-digit reflex airfoils
+
+**Fixed**: NACA 23012 and 23112 gave the same shape and results. The reflex branch of
+`_camber5` (copied from AirfRANS's generator) reduces exactly to the normal camber line; the
+same bug is in the AirfRANS dataset, so the GNN never saw a real reflex airfoil. Reflex r and k1
+now come from thin-airfoil theory (zero quarter-chord moment, design Cl); AirfRANS's Q = 1
+simulations are read as the normal shape they are; the trust gate marks Q = 1 out of envelope so
+it goes to OpenFOAM. `parse_naca` refuses 5-digit codes with no camber-line solution. The
+frontend draws 5-digit outlines (case cards and the viewer before a field exists). Decision 0019.
+
+**Checked**: 150 tests pass (new: reflex Cm_c/4 = 0 and Cl_design 0.3 for 221-251, AirfRANS Q = 1
+names give the normal shape, gate fails Q = 1), ruff clean, frontend builds; TS outlines match
+naca.py to 1e-6. Not run: the real GNN on a reflex case (artifacts not fetched here).
+
+**Next**: re-run any stored Q = 1 cases.
 
 ## 2026-12-23 · Sign-in and register pages
 

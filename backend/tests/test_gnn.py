@@ -25,8 +25,9 @@ from app.surrogate.gnn import (
     load_torch_checkpoint,
 )
 from app.surrogate.morph import Outline, morph
-from app.surrogate.naca import parse_naca
+from app.surrogate.naca import from_airfrans_name, parse_naca
 from app.surrogate.predictor import CaseInput, GnnPredictor
+from app.surrogate.trust import check_family
 from tests.conftest import register_and_login
 
 DATA = Path(__file__).parent / "data"
@@ -101,7 +102,52 @@ def test_five_digit_camber_position():
 
 def test_reflex_camber_turns_up_at_the_trailing_edge():
     normal, reflex = parse_naca("NACA 23012"), parse_naca("NACA 23112")
-    assert reflex.camber_slope([0.95])[0] > normal.camber_slope([0.95])[0]
+    # the rear of the normal line is straight; the reflex one flattens towards the trailing edge
+    assert reflex.camber_slope([0.95])[0] > normal.camber_slope([0.95])[0] + 0.01
+    assert reflex.camber([0.85])[0][0] < 0.5 * normal.camber([0.85])[0][0]
+    assert reflex.descriptor()[1] == pytest.approx(0.15, abs=0.005)  # maximum still at 15%
+
+
+def _thin_airfoil_coefficients(foil, n=3):
+    theta = np.linspace(0, math.pi, 20001)
+    slope = foil.camber_slope((1 - np.cos(theta)) / 2)
+    return [2 / math.pi * np.trapezoid(slope * np.cos(k * theta), theta) for k in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("code", ["NACA 22112", "NACA 23112", "NACA 24112", "NACA 25112"])
+def test_reflex_line_has_no_quarter_chord_moment_and_its_design_lift(code):
+    # what defines the reflex series: Cm_c/4 = pi/4 (A2 - A1) = 0, at design Cl = pi A1 = 0.3
+    a1, a2, _ = _thin_airfoil_coefficients(parse_naca(code))
+    assert a2 - a1 == pytest.approx(0, abs=1e-5)
+    assert math.pi * a1 == pytest.approx(0.3, rel=1e-3)
+
+
+def test_normal_five_digit_line_keeps_its_moment_and_design_lift():
+    a1, a2, _ = _thin_airfoil_coefficients(parse_naca("NACA 23012"))
+    assert math.pi * a1 == pytest.approx(0.3, rel=1e-2)
+    assert math.pi / 4 * (a2 - a1) < -0.005  # nose-down moment, which reflex exists to remove
+
+
+def test_five_digit_camber_line_needs_a_forward_maximum():
+    with pytest.raises(ValueError, match="reflex"):
+        parse_naca("NACA 28112")
+    with pytest.raises(ValueError, match="normal"):
+        parse_naca("NACA 29012")  # used to crash with a math domain error
+
+
+def test_airfrans_reflex_names_are_the_normal_shape():
+    # AirfRANS's generator draws Q = 1 with the normal camber line; we record what it simulated
+    foil, _, _ = from_airfrans_name("airFoil2D_SST_50.0_5.0_2.0_3.0_1.0_12.0")
+    assert foil.params == (2.0, 3.0, 0.0, 12.0) and not foil.reflex
+    np.testing.assert_allclose(
+        foil.point(np.linspace(0, 1, 101)), parse_naca("NACA 23012").point(np.linspace(0, 1, 101))
+    )
+
+
+def test_trust_gate_marks_reflex_as_unseen():
+    assert check_family(parse_naca("NACA 23012"))["passed"]
+    reflex = check_family(parse_naca("NACA 23112"))
+    assert not reflex["passed"] and "reflex" in reflex["detail"]
 
 
 # --- morph --------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-# 0019 · Live solver progress: log monitor, job row, polling
+# 0020 · Live solver progress: log monitor, job row, polling
 
 ## Context
 
