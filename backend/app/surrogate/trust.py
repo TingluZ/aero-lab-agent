@@ -15,23 +15,28 @@ The soft signals, cheapest first (see decision 0015 for how they did on real dat
   distance for the 80 validation simulations, i.e. "farther than 95% of the cases we validated".
 - ensemble: the same request run by 3 copies of the model trained from different random seeds.
   Where the training data pins the answer down they agree; where it doesn't, each seed fills the
-  gap its own way, so a large Cl spread marks an answer the data doesn't support. On the 200
-  AirfRANS test airfoils the spread goes with the Cl error (Spearman 0.41; 0.79 on the 20
-  exported cases), and a threshold of 0.2 flags about 30% of cases, including 16 of the 18 with
-  a Cl error above 0.2 (decision 0017).
-- mesh: model.pt on the meshes morphed from 3 different AirfRANS templates. A model that has
-  learned the flow should not care which mesh it is given. Since the shape-context model this
-  spread is 0.01 to 0.04, so it only catches a broken morph; threshold 0.1, provisional.
+  gap its own way, so a large Cl spread marks an answer the data doesn't support. With forces-v3
+  the spread is small (median 0.014, max 0.052 on the 200 AirfRANS test airfoils) and only
+  loosely tied to the error (Spearman 0.32), so it flags the unusual, not the wrong.
+- mesh: model.pt on the meshes morphed from 2 different AirfRANS templates. A model that has
+  learned the flow should not care which mesh it is given; mostly a guard against a bad morph.
 - physics: things any correct answer satisfies: no slip at the wall (|u| ~ 0 on the surface)
   and undisturbed inflow far upstream (|u| ~ U). Large violations mean the prediction is not a
-  plausible flow, whatever the coefficients say. (Positive drag was checked here too; it now
-  belongs to the separate drag flag below.)
+  plausible flow, whatever the coefficients say.
+- baseline: below 10 deg, thin-airfoil theory is a fair reference for Cl (median error 0.024 on
+  the AirfRANS test cases, 95th percentile 0.14). A surrogate further than 0.15 from it is
+  suspect. forces-v3 is far closer to CFD than the theory is, so this now mostly catches the
+  theory's own misses near stall and on thick sections; kept as a cheap guard against a gross
+  failure on a shape the test set doesn't cover.
 
-Drag gets its own flag, outside the verdict: {"validated": False, "detail": why}. No signal
-here can make a surrogate's Cd trustworthy yet, so it is never validated (decision 0017).
+Thresholds (forces-v3, decision 0022): each soft check's 97.5th percentile over the 200 test
+airfoils run through this app's path (morphed meshes). Together they mark 29 of 200 doubtful:
+trusted ones have Cl MAE 0.007 (worst 0.034), doubtful ones 0.019 (worst 0.141, caught).
 
-- baseline: below 10 deg, thin-airfoil theory is a good reference for Cl (mean error 0.06 on
-  the AirfRANS test cases). A surrogate that disagrees with it by more than 0.15 is suspect.
+Drag gets its own flag, outside the verdict: {"validated": bool, "detail": why}. It is validated
+only for a model trained for drag (forces-v3: signals["drag_validatable"]) in a trusted case; on
+the test airfoils those cases' Cd is within 3.7% of CFD at the median and 12% at the 95th
+percentile, never negative. The textbook baseline and older GNNs are never validated.
 
 score: 1 - (worst soft value / its threshold) / 2, clipped to [0, 1]. 0.5 is the boundary:
 above it every soft check passed. It ranks cases; it is not a probability.
@@ -61,14 +66,22 @@ REFLEX_DETAIL = (
     "reflex camber (Q = 1): AirfRANS's generator drew its Q = 1 airfoils with the normal camber "
     "line, so the model has never seen a true reflex trailing edge"
 )
-SEED_CL_SPREAD = 0.2  # max - min Cl across the seed ensemble (~70th percentile, decision 0017)
-MESH_CL_SPREAD = 0.1  # provisional: max - min Cl of model.pt across the template meshes
-# Physics limits: ~95th percentile of the seed ensemble's own values on the 20 exported test
-# simulations (forces-v2, original meshes): wall speed median 0.019 U, 95th 0.036; upstream speed
-# off by median 0.050, 95th 0.083. They flag "worse than usual for this model", not "wrong".
-WALL_SLIP = 0.04  # mean |u| / U on the surface
-FREESTREAM = 0.09  # mean | |u| / U - 1 | upstream of x = -1.5 chords
-# Drag is never marked validated yet: see the predictors' drag notes and decision 0017.
+# Soft-check thresholds: the 97.5th percentile of each signal for forces-v3 on the 200 AirfRANS
+# test airfoils, run through the app's own path (docs/validation/2026-12-30-forces-v3-test-set.md,
+# decision 0022). Each flags "more unusual than 39 in 40 cases we checked", not "wrong": that set
+# holds almost no bad answers to catch.
+SEED_CL_SPREAD = 0.045  # max - min Cl across the 3 seeds (median 0.014, max 0.052)
+MESH_CL_SPREAD = 0.01  # |Cl| difference of model.pt on 2 template meshes (median 0.002)
+WALL_SLIP = 0.026  # mean |u| / U on the surface (median 0.011)
+FREESTREAM = 0.052  # mean | |u| / U - 1 | upstream of x = -1.5 chords (median 0.037)
+# Drag: validated only for a drag-trained model in a trusted case (decision 0022). No digits in
+# these notes: the agent may quote them, and its answers may only hold numbers from tools.
+DRAG_VALIDATED_NOTE = (
+    "Drag validated: the GNN was trained for drag, and on the AirfRANS test airfoils its Cd for "
+    "cases the gate trusts is usually within a few percent of CFD (the worst several times "
+    "that), never negative, and ranks airfoils in the right order. It reads slightly high on "
+    "average, from the pressure drag."
+)
 BASELINE_DRAG_NOTE = (
     "Drag from the textbook baseline is a flat-plate friction estimate with a thickness factor: "
     "no pressure drag and no stall, so treat Cd and L/D as rough."
@@ -178,8 +191,8 @@ def check_mesh(cl_meshes: list[float]) -> dict:
         spread <= MESH_CL_SPREAD,
         spread,
         MESH_CL_SPREAD,
-        f"Cl range across {len(cl_meshes)} meshes morphed from different AirfRANS templates "
-        "(threshold provisional until calibrated against CFD)",
+        f"Cl range across {len(cl_meshes)} meshes morphed from different AirfRANS templates; "
+        "a wide range means the answer depends on the mesh, so the morph may have gone wrong",
     )
 
 
@@ -241,15 +254,19 @@ def evaluate(foil: NacaAirfoil, aoa_deg: float, u_inf: float, signals: dict | No
         worst = max(c["value"] / c["threshold"] for c in soft)
         score = float(np.clip(1 - worst / 2, 0, 1))
         verdict = "trusted" if all(c["passed"] for c in soft) else "doubtful"
+    # drag is reported apart from the verdict. A model trained for drag (forces-v3) has it
+    # validated where the gate trusts the case: on the AirfRANS test airfoils the trusted cases'
+    # Cd is within a few percent of CFD (decision 0022). Older models and the baseline: never.
+    drag_ok = bool(signals.get("drag_validatable")) and verdict == "trusted"
     return {
         "verdict": verdict,
         "score": score,
         "in_envelope": envelope.in_envelope,  # kept for rows stored before the trust gate
         "reasons": checks,
-        # drag is reported apart from the verdict: no check can make it trustworthy yet, and
-        # failing every case on it would hide the lift verdict that is informative
         "drag": {
-            "validated": False,
-            "detail": signals.get("drag_note", BASELINE_DRAG_NOTE),
+            "validated": drag_ok,
+            "detail": DRAG_VALIDATED_NOTE
+            if drag_ok
+            else signals.get("drag_note", BASELINE_DRAG_NOTE),
         },
     }

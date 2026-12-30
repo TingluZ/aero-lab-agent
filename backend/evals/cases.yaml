@@ -9,6 +9,7 @@
 #   verdict:       trust verdict every stored case must have (trusted | doubtful | out_of_envelope)
 #   flags_trust:   the answer must tell the user the result is not trusted (true)
 #   flags_drag:    the answer quotes or rests on drag, so it must say drag isn't validated (true)
+#                  when any stored case's drag is unvalidated (baseline, or a doubtful GNN case)
 # Speeds: Re 3 million = 46.8 m/s on a 1 m chord (nu = 1.56e-5).
 
 # --- parsing: one case -------------------------------------------------------

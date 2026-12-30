@@ -2,6 +2,33 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-30 · forces-v3: lift and drag from the GNN, drag validated where trusted
+
+**Built**
+- `app/surrogate/panel.py`: the training repo's Hess-Smith panel method, plus superposition (one
+  solve for a unit x flow and one for a unit y flow give every angle), cached per mesh.
+- `gnn.py`: the forces-v3 options (panel-pressure input, freestream units, wall-shear output) read
+  from each checkpoint; `predict_all` returns fields and wall shear. `forces.integrate` takes the
+  shear for friction and AirfRANS's point-normal rule for pressure.
+- `GnnPredictor`: panel field per mesh, seeds' shear averaged, signals `cd_seeds`, `cp_inv_min`,
+  `drag_validatable`; mesh check on 2 meshes instead of 3.
+- `trust.py`: thresholds at each signal's 97.5th percentile on the test set; drag validated for a
+  drag-trained model in a trusted case. Evals: the drag caveat is owed only for unvalidated drag.
+- `scripts/validate_gnn_test_set.py` + `airfrans_test_forces.json`: the app's path on all 200
+  test airfoils, against AirfRANS's CFD forces; `fetch_gnn_artifacts.py` defaults to `forces-v3`.
+  Decision 0022.
+
+**Checked**: NumPy against PyTorch on the real weights (1e-6) and on a tiny model with every
+option (CI). App integration equals the training repo's per-case Cl and Cd on the exported
+meshes. All 200 test airfoils through the app: Cl MAE 0.0085, Cd median error 4.4%, no negative
+Cd; 29 doubtful, trusted ones Cl MAE 0.0068 and Cd 3.7% median
+(docs/validation/2026-12-30-forces-v3-test-set.md). 177 tests pass. Not run: Docker, real-LLM
+evals, OpenFOAM against the new answers.
+
+**Next**: re-run T's gpt-6-luna evals (drag caveat now conditional). OpenFOAM runs at the edges
+of the parameter box to check the thresholds where they matter. A new airfoil takes ~19 s; if
+that hurts, the panel fields could be cached on disk per airfoil.
+
 ## 2026-12-24 · Continue an unsettled OpenFOAM run, and a cap per run
 
 **Built**

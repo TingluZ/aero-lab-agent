@@ -1,6 +1,6 @@
 # 17. Seed ensemble as the gate's main signal; drag flagged apart from the verdict
 
-Date: 2026-12-23 · Status: accepted; thresholds still provisional until Phase 3 solver runs
+Date: 2026-12-23 · Status: accepted; thresholds and the drag flag superseded by decision 0022
 
 **Context.** The forces-v2 export (decision 0016) has three copies of the model trained from
 different seeds (`members/`). On the 200 AirfRANS test airfoils, airfrans-fno-gnn measured that
