@@ -180,8 +180,8 @@ def score(expect: dict, kind, error, calls, stored, text: str = "") -> dict[str,
     if expect.get("flags_trust"):
         checks["flags"] = any(word in text.lower() for word in TRUST_WORDS)
     if expect.get("flags_drag"):
-        # only owed when some drag in the answer isn't validated: since forces-v3 a trusted GNN
-        # case's Cd is, and the prompt tells the agent not to add the caveat then
+        # only owed when some drag in the answer isn't validated: a trusted forces-v3 case's Cd
+        # is, and the prompt asks for the caveat only when drag_validated is false
         unvalidated = not stored or not all(s.get("drag_validated") for s in stored)
         checks["drag"] = not unvalidated or any(word in text.lower() for word in DRAG_WORDS)
     return checks

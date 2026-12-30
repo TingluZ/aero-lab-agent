@@ -152,10 +152,9 @@ class GnnPredictor:
     main warning signal. model.pt also runs on the mesh from the next template, to check that the
     answer doesn't depend on the mesh.
 
-    N_MEMBERS (meshes) was 3 until forces-v3. Each mesh now needs its own panel solution (~7 s
-    on 4 cores, the largest cost of a new airfoil), and on the 200 AirfRANS test airfoils a third
-    mesh added nothing the second didn't show: the spread stays under a fifth of its threshold
-    either way (decision 0022). 2 meshes: ~19 s for a new airfoil instead of ~29 s.
+    N_MEMBERS = 2 meshes. Each mesh needs its own panel solution (~7 s on 4 cores, the largest
+    cost of a new airfoil), and on the 200 AirfRANS test airfoils a third mesh added nothing the
+    second didn't show (decision 0022): ~19 s for a new airfoil with 2 meshes, ~29 s with 3.
     """
 
     name = "gnn"

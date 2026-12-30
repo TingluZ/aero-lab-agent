@@ -25,7 +25,7 @@ The soft signals, cheapest first (see decision 0015 for how they did on real dat
   plausible flow, whatever the coefficients say.
 - baseline: below 10 deg, thin-airfoil theory is a fair reference for Cl (median error 0.024 on
   the AirfRANS test cases, 95th percentile 0.14). A surrogate further than 0.15 from it is
-  suspect. forces-v3 is far closer to CFD than the theory is, so this now mostly catches the
+  suspect. forces-v3 is far closer to CFD than the theory is, so this mostly catches the
   theory's own misses near stall and on thick sections; kept as a cheap guard against a gross
   failure on a shape the test set doesn't cover.
 
