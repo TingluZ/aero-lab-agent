@@ -101,3 +101,33 @@ def test_answer_that_quotes_drag_without_its_caveat_fails():
     )
     result = run_case(case, model)
     assert result.checks["drag"] is False and not result.passed
+
+
+def _stored(validated: bool) -> list[dict]:
+    return [
+        {
+            "airfoil": "NACA 2412",
+            "aoa_deg": 4,
+            "u_inf": 50,
+            "verdict": "trusted",
+            "drag_validated": validated,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "validated, text, passes",
+    [
+        (False, "Cl 0.65, Cd 0.0105. Drag is not validated here.", True),
+        (False, "Cl 0.65, Cd 0.0105.", False),  # caveat missing
+        (True, "Cl 0.65, Cd 0.0105.", True),
+        (True, "Cl 0.65, Cd 0.0105; drag is not validated, treat it as unverified.", False),
+        (True, "Cl 0.65, Cd roughly 0.0105, which reads slightly high on average.", True),
+    ],
+)
+def test_drag_caveat_is_owed_only_when_drag_is_unvalidated(validated, text, passes):
+    from evals.harness import score
+
+    expect = {"kind": "answer", "flags_drag": True}
+    checks = score(expect, "answer", None, [], _stored(validated), text)
+    assert checks["drag"] is passes
