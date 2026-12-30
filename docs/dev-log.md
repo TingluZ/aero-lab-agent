@@ -2,6 +2,16 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-30 · Agent: no "drag is validated" remark on trusted cases
+
+**Built**: rows sent to the LLM carry `drag_validated` only when it is false (`report.without_note`),
+and the prompt says a trusted case needs no further remark. T saw "This case is trusted, and drag
+is validated." from gpt-6-luna: the flag on every trusted row invited it. Doubtful cases keep the
+drag caveat; the UI still gets the full row.
+
+**Checked**: 184 tests pass (a test on the rows the LLM sees; the eval `drag` check accepts
+"This case is trusted."). Not run: real-model evals.
+
 ## 2026-12-30 · OpenFOAM check of the trust gate at the envelope edges
 
 **Built**
