@@ -146,7 +146,8 @@ def summary(path: Path) -> None:
         g, of, gate = r["gnn"], r["openfoam"], r["gate"]
         verdict = gate["verdict"] + (f" ({', '.join(gate['failed'])})" if gate["failed"] else "")
         if "cl" not in of:
-            cells = f"| | {g['cd']:.4f} | | | failed: {of['error'][:60]} |"
+            reason = of["error"].splitlines()[0][:60]
+            cells = f"| | | {g['cd']:.4f} | | | failed: {reason} |"
             print(
                 f"| {r['n']} | {r['airfoil']} | {r['aoa']:g} | {r['u']:g} | {r['corner']} "
                 f"| {verdict} | {g['cl']:.3f} " + cells

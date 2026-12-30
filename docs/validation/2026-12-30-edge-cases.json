@@ -1,0 +1,528 @@
+[
+ {
+  "n": 1,
+  "airfoil": "NACA 0005",
+  "aoa": 8,
+  "u": 93.6,
+  "corner": "thinnest section, top speed",
+  "level": "medium",
+  "gnn": {
+   "cl": 0.8636878824411854,
+   "cd": 0.011348074128127703
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.7859346214673255,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.0033187920139852167,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.0015929912533834134,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.7732280811964887,
+     "threshold": 1.0
+    },
+    "baseline": {
+     "value": 0.013610286544535333,
+     "threshold": 0.15
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 0.8338009007233335,
+   "cd": 0.016579829304666668,
+   "converged": true,
+   "iterations": 3500,
+   "wall_time_s": 252.07148927600008,
+   "cl_oscillation": 0.003350289999999978
+  }
+ },
+ {
+  "n": 2,
+  "airfoil": "NACA 0008",
+  "aoa": 12,
+  "u": 75,
+  "corner": "thin section, high angle",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.2501979949477044,
+   "cd": 0.01813334799979096
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.356796645369814,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.008619000023152301,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.0032907384584435206,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.741875709994252,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.2350553455666666,
+   "cd": 0.019305144965666668,
+   "converged": true,
+   "iterations": 2000,
+   "wall_time_s": 122.64332464799998,
+   "cl_oscillation": 0.001001819999999931
+  }
+ },
+ {
+  "n": 3,
+  "airfoil": "NACA 2406",
+  "aoa": 12,
+  "u": 60,
+  "corner": "thin cambered section, high angle",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.4359311272878086,
+   "cd": 0.026205822552937588
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.5255898664538754,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.007290697152107839,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.006645747815841707,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.9551379469580296,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.3613532796666667,
+   "cd": 0.027805534994666665,
+   "converged": true,
+   "iterations": 3000,
+   "wall_time_s": 242.18450926300002,
+   "cl_oscillation": 0.014910079999999937
+  }
+ },
+ {
+  "n": 4,
+  "airfoil": "NACA 0006",
+  "aoa": 14,
+  "u": 50,
+  "corner": "thin section near stall",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.3832175223969845,
+   "cd": 0.03874086626273697
+  },
+  "gate": {
+   "verdict": "doubtful",
+   "drag_validated": false,
+   "failed": [
+    "physics"
+   ],
+   "checks": {
+    "novelty": {
+     "value": 1.0772765657618824,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.02662954240904747,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.00475208903535429,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 2.2039091722006083,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 0.8823045171183668,
+   "cd": 0.19237958746635667,
+   "converged": false,
+   "iterations": 6000,
+   "wall_time_s": 486.592629981,
+   "cl_oscillation": 3.31445449
+  }
+ },
+ {
+  "n": 5,
+  "airfoil": "NACA 0020",
+  "aoa": 15,
+  "u": 50,
+  "corner": "thickest section, top angle",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.3509858316153247,
+   "cd": 0.024551050564931995
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.8166120144188495,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.03983484447624375,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.002518399196959953,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.730574624122836,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "error": "simpleFoam failed:\n[vm:12076] [11] /usr/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x88) [0x7f3ea162a718]\n[vm:12076] [12] simpleFoam(+0x1dca5) [0x55ecf1055ca5]\n[vm:12076] *** End of error message ***\n--------------------------------------------------------------------------\nSorry!  You were supposed to get help about:\n    prun:proc-aborted-strsignal\nBut I couldn't open the help file:\n    /usr/lib/x86_64-linux-gnu/pmix2/share/pmix/help-prun.txt: No such file or directory\n    /usr/lib/x86_64",
+   "wall_time_s": 71.22294773199997
+  }
+ },
+ {
+  "n": 6,
+  "airfoil": "NACA 2420",
+  "aoa": 12,
+  "u": 50,
+  "corner": "thick cambered section, high angle",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.298249391406645,
+   "cd": 0.023703100751007577
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.6122116477928949,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.0088818201208829,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.00014887099480231925,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.7280288632536175,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.2599308797,
+   "cd": 0.022681926670999997,
+   "converged": true,
+   "iterations": 2500,
+   "wall_time_s": 147.82647559099996,
+   "cl_oscillation": 0.0016427500000000261
+  }
+ },
+ {
+  "n": 7,
+  "airfoil": "NACA 4415",
+  "aoa": 14,
+  "u": 70,
+  "corner": "cambered section near stall",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.677839586280015,
+   "cd": 0.027873693693966188
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.9659064441432113,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.02381181082833983,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.0074638593923004315,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.806641459498987,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "error": "simpleFoam failed:\n[vm:16444] [14] /usr/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x88) [0x7fbc5042a718]\n[vm:16444] [15] simpleFoam(+0x1dca5) [0x560381266ca5]\n[vm:16444] *** End of error message ***\n--------------------------------------------------------------------------\nSorry!  You were supposed to get help about:\n    prun:proc-aborted-strsignal\nBut I couldn't open the help file:\n    /usr/lib/x86_64-linux-gnu/pmix2/share/pmix/help-prun.txt: No such file or directory\n    /usr/lib/x86_64",
+   "wall_time_s": 38.48038272399981
+  }
+ },
+ {
+  "n": 8,
+  "airfoil": "NACA 7412",
+  "aoa": 14,
+  "u": 50,
+  "corner": "most camber, high angle",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.8949000860790932,
+   "cd": 0.03555877015602388
+  },
+  "gate": {
+   "verdict": "doubtful",
+   "drag_validated": false,
+   "failed": [
+    "physics"
+   ],
+   "checks": {
+    "novelty": {
+     "value": 0.9932807342563217,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.02466567774771411,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.004959553841503261,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 1.0254751312646642,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.8519196657666668,
+   "cd": 0.035774970502,
+   "converged": false,
+   "iterations": 6000,
+   "wall_time_s": 365.72974097299993,
+   "cl_oscillation": 0.05539482000000007
+  }
+ },
+ {
+  "n": 9,
+  "airfoil": "NACA 2412",
+  "aoa": 15,
+  "u": 93.6,
+  "corner": "top angle, top speed",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.659750393984925,
+   "cd": 0.024734361059873675
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.8548061673148877,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.010974636999157683,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.006671061463357608,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.7650419037307673,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.6437159406666664,
+   "cd": 0.025002230777333337,
+   "converged": true,
+   "iterations": 3500,
+   "wall_time_s": 221.425189865,
+   "cl_oscillation": 0.0005560700000000196
+  }
+ },
+ {
+  "n": 10,
+  "airfoil": "NACA 0012",
+  "aoa": -5,
+  "u": 31.2,
+  "corner": "lowest angle, lowest speed",
+  "level": "medium",
+  "gnn": {
+   "cl": -0.5565161050230163,
+   "cd": 0.0105046076461809
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.2003803336959174,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.02798974012654798,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.0031286798411985783,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.8771669216857539,
+     "threshold": 1.0
+    },
+    "baseline": {
+     "value": 0.008204749406940826,
+     "threshold": 0.15
+    }
+   }
+  },
+  "openfoam": {
+   "cl": -0.5309301501633333,
+   "cd": 0.010795106268333333,
+   "converged": true,
+   "iterations": 1500,
+   "wall_time_s": 106.627102595,
+   "cl_oscillation": 0.00010155600000005816
+  }
+ },
+ {
+  "n": 11,
+  "airfoil": "NACA 4406",
+  "aoa": -5,
+  "u": 50,
+  "corner": "thin cambered section, lowest angle",
+  "level": "medium",
+  "gnn": {
+   "cl": -0.10591642743186809,
+   "cd": 0.013782128081160912
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 1.0582280640211783,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.00963751386270767,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.002890586328122821,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.8320774113178149,
+     "threshold": 1.0
+    },
+    "baseline": {
+     "value": 0.01319485449618106,
+     "threshold": 0.15
+    }
+   }
+  },
+  "openfoam": {
+   "cl": -0.10414594760000001,
+   "cd": 0.009686533954433333,
+   "converged": true,
+   "iterations": 2000,
+   "wall_time_s": 148.0972682449999,
+   "cl_oscillation": 9.25689999999868e-05
+  }
+ },
+ {
+  "n": 12,
+  "airfoil": "NACA 43020",
+  "aoa": 15,
+  "u": 60,
+  "corner": "thick 5-digit section, top angle",
+  "level": "medium",
+  "gnn": {
+   "cl": 1.543607431271418,
+   "cd": 0.03565493480345184
+  },
+  "gate": {
+   "verdict": "doubtful",
+   "drag_validated": false,
+   "failed": [
+    "novelty"
+   ],
+   "checks": {
+    "novelty": {
+     "value": 1.2982780760497545,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.02939313556976697,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.009347853845946164,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.8310046891300436,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.431882828366667,
+   "cd": 0.038459810873,
+   "converged": true,
+   "iterations": 4000,
+   "wall_time_s": 221.71576784699982,
+   "cl_oscillation": 0.0021128299999999545
+  }
+ }
+]

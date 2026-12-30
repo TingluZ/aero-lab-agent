@@ -1,0 +1,92 @@
+[
+ {
+  "n": 1,
+  "airfoil": "NACA 0005",
+  "aoa": 8,
+  "u": 93.6,
+  "corner": "thinnest section, top speed",
+  "level": "fine",
+  "gnn": {
+   "cl": 0.8636878824411854,
+   "cd": 0.011348074128127703
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.7859346214673255,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.0033187920139852167,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.0015929912533834134,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.7732280811964887,
+     "threshold": 1.0
+    },
+    "baseline": {
+     "value": 0.013610286544535333,
+     "threshold": 0.15
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 0.85422736082,
+   "cd": 0.011994513414,
+   "converged": true,
+   "iterations": 5000,
+   "wall_time_s": 1398.2768379890003,
+   "cl_oscillation": 0.0014087029999999556
+  }
+ },
+ {
+  "n": 3,
+  "airfoil": "NACA 2406",
+  "aoa": 12,
+  "u": 60,
+  "corner": "thin cambered section, high angle",
+  "level": "fine",
+  "gnn": {
+   "cl": 1.4359311272878086,
+   "cd": 0.026205822552937588
+  },
+  "gate": {
+   "verdict": "trusted",
+   "drag_validated": true,
+   "failed": [],
+   "checks": {
+    "novelty": {
+     "value": 0.5255898664538754,
+     "threshold": 1.1637
+    },
+    "ensemble": {
+     "value": 0.007290697152107839,
+     "threshold": 0.045
+    },
+    "mesh": {
+     "value": 0.006645747815841707,
+     "threshold": 0.01
+    },
+    "physics": {
+     "value": 0.9551379469580296,
+     "threshold": 1.0
+    }
+   }
+  },
+  "openfoam": {
+   "cl": 1.3926055324,
+   "cd": 0.022848361395333333,
+   "converged": false,
+   "iterations": 6000,
+   "wall_time_s": 1761.9346113450001,
+   "cl_oscillation": 0.009280519999999903
+  }
+ }
+]
