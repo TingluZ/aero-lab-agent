@@ -2,6 +2,22 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-30 · OpenFOAM check of the trust gate at the envelope edges
+
+**Built**
+- `scripts/validate_edge_cases.py`: 12 fixed corner cases (thinnest and thickest sections, 14 to
+  15 degrees, -5 degrees, slowest and fastest inflow) through the app's GNN path and gate, then
+  the worker's OpenFOAM runner; resumable JSON rows and a markdown summary.
+
+**Checked**: all 12 on the medium mesh, the 2 thin trusted sections again on the fine mesh
+(docs/validation/2026-12-30-edge-cases.md). Trusted cases with a credible reference: Cl error at
+most 0.038, Cd within 6%. The medium mesh overstated a thin section's Cd by 47% (fine mesh
+agrees with the GNN to 6%). The doubtful verdicts were deserved (one GNN answer 0.5 off in Cl,
+caught). Two trusted cases at 14 to 15 degrees diverged in OpenFOAM, also with gentler
+relaxation, so they have no reference. No threshold change.
+
+**Next**: thin sections on the fine mesh in the worker; a gentler solver start near stall.
+
 ## 2026-12-30 · Evals: a needless drag warning fails too
 
 **Built**: the `drag` eval check now goes both ways. When every stored case's drag is validated
