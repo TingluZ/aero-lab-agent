@@ -45,6 +45,31 @@ class Settings(BaseSettings):
     LOGFIRE_ENVIRONMENT: str = "local"
     LOGFIRE_SEND: bool = True  # tests set this to false so they never send traces
 
+    # --- public demo (decision 0023) -----------------------------------------------------------
+    # Self-service sign-up. Off by default: accounts are created by an admin (Users page or
+    # scripts/create_user.py). Visitors without an account use "Try as guest".
+    SIGNUP_OPEN: bool = False
+    GUEST_ENABLED: bool = True
+    GUEST_RETENTION_DAYS: int = 7  # guest accounts and their studies are deleted after this
+    # Cloudflare Turnstile bot check on "Try as guest". Unset secret = no check (local, tests).
+    TURNSTILE_SITE_KEY: str | None = None
+    TURNSTILE_SECRET_KEY: str | None = None
+    # Daily limits, counted per UTC day from the usage_events table. Admins are exempt.
+    GUEST_CHAT_PER_DAY: int = 10  # per guest account
+    GUEST_CHAT_PER_IP_PER_DAY: int = 20  # per network address, across guest accounts
+    GUEST_CHAT_POOL_PER_DAY: int = 300  # all guests together: the real budget guard
+    GUEST_PREDICTIONS_PER_DAY: int = 40  # new surrogate cases per guest (chat or API)
+    GUEST_SIGNUPS_PER_IP_PER_DAY: int = 5
+    MEMBER_CHAT_PER_DAY: int = 100
+    OPENFOAM_PER_USER_PER_DAY: int = 3
+    OPENFOAM_PER_MONTH: int = 60  # all accounts together, admins included
+    # Shown when a limit is reached, e.g. "email jane@example.com".
+    LIMIT_CONTACT: str = "contact the site owner"
+    # How many proxies in front of the app append to X-Forwarded-For. 0 = use the socket's peer
+    # address (local, Docker); 1 behind one proxy that appends the client address (Cloud Run).
+    FORWARDED_HOPS: int = 0
+    LOGIN_FAILURES_PER_15_MIN: int = 5  # per address and account name
+
     # extra="ignore": backend/.env also holds provider keys (OPENAI_API_KEY, ...) that app/llm.py
     # reads itself; Settings must not reject them.
     model_config = SettingsConfigDict(

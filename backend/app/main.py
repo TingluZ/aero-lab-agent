@@ -1,6 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api import api
@@ -34,8 +36,19 @@ app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, global_exception_handler)
 
-# Uploaded files: http://127.0.0.1:8000/uploads/<name>
-app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
+# Uploaded images (avatars): http://127.0.0.1:8000/uploads/<name>. Other uploaded files are
+# never served: anything here is readable by anyone who has the link.
+PUBLIC_UPLOAD_TYPES = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+
+
+@app.get("/uploads/{name}", include_in_schema=False)
+def uploaded_image(name: str):
+    path = settings.UPLOAD_DIR / Path(name).name
+    if Path(name).name != name or path.suffix.lower() not in PUBLIC_UPLOAD_TYPES:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/health")

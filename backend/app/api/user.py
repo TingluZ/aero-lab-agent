@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.common.response import Response
 from app.database import get_db
-from app.dependencies.auth import get_current_admin, get_current_user
+from app.dependencies.auth import get_current_admin, get_current_user, get_member
 from app.models.user import User
 from app.schemas.user import (
     PasswordUpdateRequest,
@@ -11,7 +11,7 @@ from app.schemas.user import (
     UserCreateRequest,
     UserSelfUpdate,
 )
-from app.services import user_service
+from app.services import usage_service, user_service
 
 router = APIRouter(prefix="/user", tags=["User info"])
 
@@ -22,10 +22,16 @@ def get_user_info(current_user: User = Depends(get_current_user)):
     return Response.success(data=user_service.get_user_info(current_user))
 
 
+@router.get("/usage")
+def get_usage(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Today's usage against the daily limits, and whether this account may run OpenFOAM."""
+    return Response.success(data=usage_service.summary(db, current_user))
+
+
 @router.put("/me")
 def update_user_info(
     data: UserSelfUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_member),
     db: Session = Depends(get_db),
 ):
     """Update current user info"""
@@ -36,7 +42,7 @@ def update_user_info(
 @router.put("/password")
 def update_password(
     data: PasswordUpdateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_member),
     db: Session = Depends(get_db),
 ):
     user_service.update_password(db, current_user, data)

@@ -53,3 +53,8 @@ export function updateUserInfo(data) {
     data
   })
 }
+
+// today's usage against the daily limits, and whether this account may run OpenFOAM
+export function getUsageApi() {
+  return request({ url: '/api/user/usage', method: 'get', quiet: true })
+}

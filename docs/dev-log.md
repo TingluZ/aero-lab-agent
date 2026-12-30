@@ -2,6 +2,31 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-30 · Public demo, step 1: guests, closed sign-up, daily limits
+
+**Built** (decision 0023)
+- Guest sessions: `POST /api/auth/guest` creates an anonymous `guest` account (surrogate and chat
+  only), optional Cloudflare Turnstile check, guests deleted with their studies after 7 days.
+  `GET /api/auth/config` tells the sign-in page what is on.
+- `usage_events` table (migration `b4bcf33b9424`) and `app/services/usage_service.py`: daily
+  limits per guest, per hashed network address and for all guests together; per-account chat
+  and OpenFOAM limits (3 a day, one at a time, 60 a month in total). The agent queues no
+  automatic solver check for a guest or an account at its limit, and a prediction limit stops
+  a sweep part-way with a note to the model. `GET /api/user/usage` for the UI.
+- Sign-up closed unless `SIGNUP_OPEN=true`; `scripts/create_user.py` makes the first admin.
+- Uploads need a non-guest account and get random names; only images are served at `/uploads`.
+  Five failed sign-ins per address and account name lock that pair for 15 minutes.
+- Frontend: "Try as guest" with the Turnstile widget and a privacy note on the sign-in page, a
+  "messages left today" counter in the top bar, OpenFOAM controls hidden for guests.
+
+**Checked**: 200 tests pass (16 new in `tests/test_public_demo.py`), ruff, `npm run build`;
+the guest flow clicked through in the browser with the analytic predictor. Not run: real-model
+evals, Turnstile against Cloudflare (needs a site key), PostgreSQL.
+
+**Next**: step 2, cost estimates on usage rows, an admin cost page and a monthly budget switch;
+then the Cloud Run deployment, where `FORWARDED_HOPS` has to be checked against the real
+X-Forwarded-For header.
+
 ## 2026-12-30 · App icon: airfoil instead of the lab-agent flask
 
 **Built**: `frontend/public/favicon.svg` (a cambered airfoil at a few degrees incidence with one

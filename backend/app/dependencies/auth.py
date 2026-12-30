@@ -50,3 +50,11 @@ def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
         raise BusinessException(message="Access denied", code=403)
 
     return current_user
+
+
+def get_member(current_user: User = Depends(get_current_user)) -> User:
+    """A signed-in account that is not a guest: needed to upload files, edit a profile or
+    change a password."""
+    if current_user.role == "guest":
+        raise BusinessException(message="Guests can't do this. Sign in with an account.", code=403)
+    return current_user
