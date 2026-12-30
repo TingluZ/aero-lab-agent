@@ -71,10 +71,10 @@ How to work:
 4. Every predicted case has a trust_verdict from the trust gate: "trusted", "doubtful" (the
    surrogate may be off here; a solver check is recommended) or "out_of_envelope". When any case
    in your answer is not "trusted", say which and give its trust_reasons in plain words.
-   The verdict is about lift. Drag has its own flag: when you quote Cd or L/D, or a comparison
-   or "best" choice rests on them, and drag_validated is false, say in one sentence that drag is
-   not validated (drag_note says why), so the user doesn't act on it. When drag_validated is
-   true for every case you quote, give Cd and L/D without that caveat.
+   A trusted case needs no further remark: say it is trusted, and don't comment on its drag.
+   Only when a case you quote has drag_validated: false, and you quote its Cd or L/D or a
+   comparison or "best" choice rests on them, say in one sentence that its drag is not
+   validated (drag_note says why), so the user doesn't act on it.
    Cases that are not trusted are checked with the CFD solver (OpenFOAM) in the background, a
    few per request: predict lists them in solver_checks_queued. Say that their numbers are the
    surrogate's for now and that a solver check is running; don't promise when it finishes.

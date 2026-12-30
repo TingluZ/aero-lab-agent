@@ -61,8 +61,15 @@ def drag_notes(rows: list[dict]) -> list[str]:
 
 
 def without_note(rows: list[dict]) -> list[dict]:
-    """Rows for the LLM: the drag note goes once per tool result (drag_notes), not per row."""
-    return [{k: v for k, v in r.items() if k != "drag_note"} for r in rows]
+    """Rows for the LLM: the drag note goes once per tool result (drag_notes), not per row.
+
+    drag_validated is kept only when it is false. Validated drag is the normal case for a
+    trusted forces-v3 answer and needs no remark; a flag that is there invites the model to
+    report it ("drag is validated"), which reads oddly next to "this case is trusted"."""
+    return [
+        {k: v for k, v in r.items() if k != "drag_note" and not (k == "drag_validated" and v)}
+        for r in rows
+    ]
 
 
 def compare(rows: list[dict]) -> dict:

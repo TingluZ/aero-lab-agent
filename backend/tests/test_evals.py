@@ -123,6 +123,7 @@ def _stored(validated: bool) -> list[dict]:
         (True, "Cl 0.65, Cd 0.0105.", True),
         (True, "Cl 0.65, Cd 0.0105; drag is not validated, treat it as unverified.", False),
         (True, "Cl 0.65, Cd roughly 0.0105, which reads slightly high on average.", True),
+        (True, "The best L/D in this sweep is at 8 degrees. This case is trusted.", True),
     ],
 )
 def test_drag_caveat_is_owed_only_when_drag_is_unvalidated(validated, text, passes):
@@ -131,3 +132,15 @@ def test_drag_caveat_is_owed_only_when_drag_is_unvalidated(validated, text, pass
     expect = {"kind": "answer", "flags_drag": True}
     checks = score(expect, "answer", None, [], _stored(validated), text)
     assert checks["drag"] is passes
+
+
+def test_validated_drag_is_not_flagged_to_the_model():
+    """The LLM sees drag_validated only when it is false: a true flag on every trusted row led
+    to answers like "this case is trusted, and drag is validated"."""
+    from app.agent.report import without_note
+
+    rows = [
+        {"case_id": 1, "drag_validated": True, "drag_note": "validated note"},
+        {"case_id": 2, "drag_validated": False, "drag_note": "not validated note"},
+    ]
+    assert without_note(rows) == [{"case_id": 1}, {"case_id": 2, "drag_validated": False}]
