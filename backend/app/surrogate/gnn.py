@@ -16,6 +16,15 @@ Inputs, per node, in this order (airfrans-fno-gnn `graph_dataset.node_features`)
 standardised with the training normaliser. Outputs: vx, vy (m/s), kinematic pressure (m^2/s^2)
 and turbulent viscosity nu_t (m^2/s), after undoing the target standardisation.
 
+forces-v3 (decision 0022) adds three options, each read from the checkpoint's train_cfg:
+- panel_pressure: an 8th input, the potential-flow Cp at the node (panel.py), and the pressure
+  output becomes the correction to it;
+- freestream_units: outputs are predicted as if the inflow were U_REF and rescaled;
+- wall_shear_weight > 0: the last layer has 2 more channels, the skin-friction vector on surface
+  nodes, which forces.py integrates for friction drag.
+predict_all undoes them in the training code's order; tests/test_gnn.py checks it against
+PyTorch on a tiny model with all three.
+
 Artifacts (exported by airfrans-fno-gnn `scripts/export_serving.py`, Hugging Face model repo
 tingluzhang/airfrans-gnn): model.pt, normaliser.npz, cases.json, cases/<id>.npz.
 """
@@ -33,6 +42,11 @@ from scipy.spatial import cKDTree
 
 FEATURE_NAMES = ["x", "y", "u_xin", "u_yin", "distance", "nx", "ny"]
 TARGET_NAMES = ["vx", "vy", "p", "nut"]
+
+# Constants of the forces-v3 training (airfrans-fno-gnn `src/afrans/config.py`); a model trained
+# with these options only means something when they are undone exactly the same way.
+U_REF = 60.0  # m/s: freestream-units models predict every case as if it flew at this speed
+CF_SCALE = 0.01  # the wall-shear output is the skin-friction vector tau / (0.5 U^2) / CF_SCALE
 
 
 # --- reading model.pt without torch ------------------------------------------------------------
@@ -159,6 +173,9 @@ class GnnModel:
     y_std: np.ndarray
     run_name: str = "gnn"
     encoder: SurfaceEncoder | None = None
+    panel_pressure: bool = False  # extra input: potential-flow Cp; pressure output = correction
+    freestream_units: bool = False  # outputs are at U_REF and get rescaled to the case's speed
+    wall_shear: bool = False  # two more outputs: skin-friction vector on surface points
 
     @classmethod
     def from_state(cls, state: dict, train_cfg: dict, normaliser: dict) -> "GnnModel":
@@ -182,16 +199,30 @@ class GnnModel:
             y_std=np.asarray(normaliser["y_std"], np.float64),
             run_name=_run_name(train_cfg),
             encoder=SurfaceEncoder.from_state(state) if train_cfg.get("global_context") else None,
+            panel_pressure=bool(train_cfg.get("panel_pressure")),
+            freestream_units=bool(train_cfg.get("freestream_units")),
+            wall_shear=float(train_cfg.get("wall_shear_weight") or 0) > 0,
         )
 
     def forward(
-        self, x: np.ndarray, mean_adj: sparse.csr_matrix, surface: np.ndarray | None = None
+        self,
+        x: np.ndarray,
+        mean_adj: sparse.csr_matrix,
+        surface: np.ndarray | None = None,
+        cp_inv: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Standardised features (N, 7) -> standardised targets (N, 4).
+        """Standardised features (N, 7) -> raw outputs (N, 4), or (N, 6) with the wall shear.
 
         surface: (N,) bool, which points lie on the airfoil; needed only with the shape context.
+        cp_inv: (N,) potential-flow Cp, needed only by panel-pressure models. It goes in as it is,
+        not standardised, after the 7 features and before the shape context (the order of
+        airfrans-fno-gnn's `panel_inputs` then `GNN.forward`).
         """
         h = x.astype(np.float32)
+        if self.panel_pressure:
+            if cp_inv is None:
+                raise ValueError("this model corrects a panel method's pressure: pass cp_inv")
+            h = np.concatenate([h, np.asarray(cp_inv, np.float32).reshape(-1, 1)], axis=1)
         if self.encoder is not None:
             if surface is None:
                 raise ValueError("this model has a shape context: pass the surface mask")
@@ -203,12 +234,47 @@ class GnnModel:
                 h = np.maximum(h, 0)
         return h
 
+    def predict_all(
+        self,
+        features: np.ndarray,
+        mean_adj: sparse.csr_matrix,
+        surface: np.ndarray | None = None,
+        cp_inv: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray | None]:
+        """Raw features (N, 7) -> ((N, 4) [vx, vy, p, nut] in physical units, (N, 2) kinematic
+        wall shear in m^2/s^2 or None). The shear means something on surface points only.
+
+        Undone in the order airfrans-fno-gnn `inference.predict` does it:
+        1. the target standardisation (y * std + mean);
+        2. freestream units: a model trained with them predicts the flow as if the inflow were
+           U_REF, so velocity and nu_t scale by U / U_REF and kinematic pressure by (U / U_REF)^2
+           (a Cp field is the same at any speed). Without it, a global normaliser let fast cases
+           dominate the loss, since pressure grows with U^2, and slow ones came out ~6x worse;
+        3. panel pressure: the model's pressure is the correction to potential flow, so the
+           inviscid part 0.5 U^2 Cp_inv is added back.
+        The shear channels are not standardised: they are tau / (0.5 U^2) / CF_SCALE.
+        """
+        x = (features - self.x_mean) / self.x_std
+        raw = self.forward(x, mean_adj, surface, cp_inv).astype(np.float64)
+        y = raw[:, :4] * self.y_std + self.y_mean
+        u_inf = float(np.hypot(features[0, 2], features[0, 3]))  # inlet velocity columns
+        if self.freestream_units:
+            r = u_inf / U_REF
+            y = y * np.array([r, r, r * r, r])
+        if self.panel_pressure:
+            y[:, 2] += 0.5 * u_inf**2 * np.asarray(cp_inv, np.float64).reshape(-1)
+        shear = raw[:, 4:6] * CF_SCALE * 0.5 * u_inf**2 if self.wall_shear else None
+        return y, shear
+
     def predict(
-        self, features: np.ndarray, mean_adj: sparse.csr_matrix, surface: np.ndarray | None = None
+        self,
+        features: np.ndarray,
+        mean_adj: sparse.csr_matrix,
+        surface: np.ndarray | None = None,
+        cp_inv: np.ndarray | None = None,
     ) -> np.ndarray:
         """Raw features (N, 7) -> (N, 4) [vx, vy, p, nut] in physical units."""
-        x = (features - self.x_mean) / self.x_std
-        return self.forward(x, mean_adj, surface).astype(np.float64) * self.y_std + self.y_mean
+        return self.predict_all(features, mean_adj, surface, cp_inv)[0]
 
 
 def _run_name(cfg: dict) -> str:
@@ -217,6 +283,11 @@ def _run_name(cfg: dict) -> str:
         + (f"_gc{cfg['global_context']}" if cfg.get("global_context") else "")
         + f"_s{cfg.get('seed')}"
         + (f"_sw{cfg['surface_weight']:g}" if cfg.get("surface_weight") else "")
+        + (f"_ws{cfg['wall_shear_weight']:g}" if cfg.get("wall_shear_weight") else "")
+        + ("_pp" if cfg.get("panel_pressure") else "")
+        + ("_fu" if cfg.get("freestream_units") else "")
+        + (f"_cd{cfg['cd_weight']:g}" if cfg.get("cd_weight") else "")
+        + (f"_cl{cfg['cl_weight']:g}" if cfg.get("cl_weight") else "")
     )
 
 
@@ -260,6 +331,7 @@ class TemplateCase:
     normals: np.ndarray
     surface: np.ndarray
     truth: np.ndarray | None
+    outline: np.ndarray | None = None  # clockwise from the TE; exported with panel models
 
 
 def _normaliser(root: Path) -> dict:
@@ -282,6 +354,9 @@ def load_members(root: Path) -> list[GnnModel]:
     if not listing.exists():
         return []
     members = [load_model(root, entry["file"]) for entry in json.loads(listing.read_text())]
+    options = {(m.panel_pressure, m.freestream_units, m.wall_shear) for m in members}
+    if len(options) > 1:
+        raise ValueError("seed members must share their inputs and outputs (panel, units, shear)")
     if len({m.k_neighbors for m in members}) > 1:
         raise ValueError("seed members must share one k-NN graph")
     return members
@@ -301,4 +376,5 @@ def load_template(root: Path, entry: dict) -> TemplateCase:
             normals=z["normals"].astype(np.float64),
             surface=z["surface"].astype(bool).reshape(-1),
             truth=z["truth"].astype(np.float64) if "truth" in z else None,
+            outline=z["outline"].astype(np.float64) if "outline" in z else None,
         )

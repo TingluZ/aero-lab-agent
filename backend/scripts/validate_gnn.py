@@ -49,7 +49,10 @@ def main() -> None:
         foil, u, aoa = from_airfrans_name(t.name)
         idx = np.flatnonzero(t.surface)
         order = idx[np.argsort(Outline(foil).foot(t.pos[idx])[0])]
-        cfd = integrate(t.pos, t.sdf, order, t.truth[:, :2], t.truth[:, 2], aoa, u)
+        # AirfRANS's own rule for the pressure force (point normals), as forces-v3 was trained on
+        cfd = integrate(
+            t.pos, t.sdf, order, t.truth[:, :2], t.truth[:, 2], aoa, u, normals=t.normals
+        )
 
         # the app's path, on the exact (non-integer) AirfRANS airfoil
         pred = gnn.predict(CaseInput(foil.code, aoa_deg=aoa, u_inf=u), foil=foil)

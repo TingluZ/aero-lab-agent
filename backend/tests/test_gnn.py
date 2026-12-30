@@ -23,6 +23,7 @@ from app.surrogate.gnn import (
     load_manifest,
     load_template,
     load_torch_checkpoint,
+    node_features,
 )
 from app.surrogate.morph import Outline, morph
 from app.surrogate.naca import from_airfrans_name, parse_naca
@@ -69,6 +70,33 @@ def test_numpy_shape_context_matches_pytorch():
     np.testing.assert_allclose(out, ref["output"], atol=1e-5)
     with pytest.raises(ValueError, match="surface"):
         model.forward(ref["features"], adj)
+
+
+def test_numpy_forces_v3_matches_pytorch():
+    """tests/data/tiny_gnn_v3.pt: airfrans-fno-gnn's GNN with every forces-v3 option (shape
+    context, wall-shear output, panel-pressure input, freestream units) and random weights. The
+    reference is that repo's own inference.predict, written by tests/data/make_v3_reference.py
+    (PyTorch 2.10, PyG 2.8.1): same normaliser, panel Cp, speed scaling and pressure add-back."""
+    from app.surrogate.gnn import CF_SCALE, _normaliser
+    from app.surrogate.panel import panel_field
+
+    ckpt = load_torch_checkpoint(DATA / "tiny_gnn_v3.pt")
+    ref = np.load(DATA / "sage_v3_reference.npz")
+    norm = dict(np.load(DATA / "v3_normaliser.npz"))
+    model = GnnModel.from_state(ckpt["model"], ckpt["train_cfg"], norm)
+    assert model.panel_pressure and model.freestream_units and model.wall_shear
+    assert model.run_name.endswith("_ws1_pp_fu")
+    aoa, u_inf = float(ref["aoa"]), float(ref["u_inf"])
+    cp_inv = panel_field(ref["outline"], ref["pos"]).cp(aoa)
+    feats = node_features(ref["pos"], ref["sdf"], ref["normals"], aoa, u_inf)
+    adj = knn_mean_adjacency(ref["pos"], model.k_neighbors)
+    fields, shear = model.predict_all(feats, adj, ref["surface"], cp_inv)
+    scale = np.abs(ref["fields"]).max(axis=0)
+    np.testing.assert_allclose(fields / scale, ref["fields"] / scale, atol=1e-5)
+    np.testing.assert_allclose(shear / (CF_SCALE * 0.5 * u_inf**2), ref["shear_raw"], atol=1e-5)
+    with pytest.raises(ValueError, match="cp_inv"):
+        model.predict_all(feats, adj, ref["surface"])
+    assert _normaliser  # the loader the app uses for normaliser.npz
 
 
 def test_checkpoint_reader_refuses_code(tmp_path):
@@ -232,6 +260,39 @@ def test_friction_drag_from_a_linear_near_wall_profile(templates):
     assert abs(c.cl_friction) < 0.05 * c.cd_friction
 
 
+def test_friction_from_a_wall_shear_output_is_shear_times_length():
+    """A model's wall shear, uniform tau along +x on every surface point: friction drag is tau
+    times the wetted length over q, whatever the velocity next to the wall says."""
+    foil, ring = _ring("NACA 0012")
+    tau, u_inf = 0.4, 50.0
+    sdf, order = np.zeros(len(ring)), np.arange(len(ring))
+    shear = np.tile([tau, 0.0], (len(ring), 1))
+    c = integrate(
+        ring, sdf, order, np.zeros_like(ring), np.zeros(len(ring)), 0.0, u_inf, shear=shear
+    )
+    perimeter = np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1).sum()
+    assert c.cd_friction == pytest.approx(tau * perimeter / (0.5 * u_inf**2), rel=1e-9)
+    assert abs(c.cl_friction) < 1e-12
+
+
+def test_airfrans_point_normals_give_the_same_uniform_pressure_balance():
+    """AirfRANS's rule (segment normal = mean of its end points' inward normals): a uniform
+    pressure still gives no force, and Cl stays within a fraction of a percent of the geometric
+    rule for a smooth pressure field."""
+    foil, ring = _ring("NACA 4412")
+    sdf, order = np.zeros(len(ring)), np.arange(len(ring))
+    t = np.roll(ring, -1, axis=0) - np.roll(ring, 1, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    inward = np.stack([-t[:, 1], t[:, 0]], axis=1)  # counter-clockwise ring: left is inside
+    zero = np.zeros((len(ring), 2))
+    c = integrate(ring, sdf, order, zero, np.full(len(ring), 50.0), 5, 50, normals=inward)
+    assert abs(c.cl) < 1e-3 and abs(c.cd) < 1e-4
+    p = -40 * ring[:, 1]
+    geo = integrate(ring, sdf, order, zero, p, 0.0, 50)
+    pts = integrate(ring, sdf, order, zero, p, 0.0, 50, normals=inward)
+    assert pts.cl_pressure == pytest.approx(geo.cl_pressure, rel=5e-3)
+
+
 # --- predictor and API --------------------------------------------------------------------------
 @pytest.fixture
 def gnn(artifacts, tmp_path, monkeypatch):
@@ -246,10 +307,15 @@ def test_gnn_prediction_has_members_signals_and_fields(gnn):
     assert math.isfinite(pred.cl) and math.isfinite(pred.cd)
     assert pred.meta["model"] == "fixture + 3 seeds"
     assert [m["template_airfoil"] for m in pred.meta["members"]][0] == "NACA 2412"  # closest
-    assert len(pred.signals["cl_seeds"]) == 3 and len(pred.signals["cl_meshes"]) == 3
+    assert (
+        len(pred.signals["cl_seeds"]) == 3
+        and len(pred.signals["cl_meshes"]) == GnnPredictor.N_MEMBERS
+    )
     assert pred.cl == pytest.approx(np.mean(pred.signals["cl_seeds"]))  # forces are linear
     assert pred.signals["drag_note"]
-    assert {"wall_slip", "freestream_error"} <= set(pred.signals)
+    assert {"wall_slip", "freestream_error", "cd_seeds", "cp_inv_min"} <= set(pred.signals)
+    assert pred.signals["cp_inv_min"] < -0.3  # the fixture is a forces-v3 (panel) model
+    assert pred.cd == pytest.approx(np.mean(pred.signals["cd_seeds"]))
     assert (settings.FIELDS_DIR / pred.fields_path).exists()
 
 
@@ -352,7 +418,7 @@ def test_cases_stored_before_the_seed_ensemble_still_get_the_mesh_check():
     assert checks["mesh"] is False and "ensemble" not in checks
 
 
-def test_drag_is_never_validated_and_does_not_change_the_verdict():
+def test_drag_of_an_old_model_is_never_validated_and_does_not_change_the_verdict():
     from app.surrogate.trust import evaluate
 
     signals = {**GOOD, "cd": -0.01, "drag_note": "GNN drag note"}  # even an impossible Cd
@@ -361,6 +427,21 @@ def test_drag_is_never_validated_and_does_not_change_the_verdict():
     assert out["drag"] == {"validated": False, "detail": "GNN drag note"}
     baseline = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, None)
     assert baseline["drag"]["validated"] is False and "flat-plate" in baseline["drag"]["detail"]
+
+
+def test_drag_of_a_drag_trained_model_is_validated_only_when_trusted():
+    from app.surrogate.trust import DRAG_VALIDATED_NOTE, evaluate
+
+    v3 = {**GOOD, "drag_validatable": True, "drag_note": "doubtful drag note"}
+    trusted = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, v3)
+    assert trusted["verdict"] == "trusted"
+    assert trusted["drag"] == {"validated": True, "detail": DRAG_VALIDATED_NOTE}
+    assert not any(ch.isdigit() for ch in DRAG_VALIDATED_NOTE)  # the agent may quote it
+    doubtful = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, {**v3, "wall_slip": 0.1})
+    assert doubtful["verdict"] == "doubtful"
+    assert doubtful["drag"] == {"validated": False, "detail": "doubtful drag note"}
+    out = evaluate(parse_naca("NACA 0025"), 4.0, 50.0, v3)  # outside the training shapes
+    assert out["verdict"] == "out_of_envelope" and out["drag"]["validated"] is False
 
 
 def test_baseline_check_is_skipped_near_stall():

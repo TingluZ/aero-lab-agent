@@ -15,6 +15,12 @@ the wall, which a point-cloud model doesn't give directly: it is fitted from the
 nearest to each surface point, assuming u_t = (du_t/dn) * d in the viscous sublayer (AirfRANS
 meshes put the first points at y+ ~ 1). That makes the friction part an estimate; both parts are
 returned separately so the report can say how much of Cd is friction.
+
+Models with a wall-shear output (forces-v3 on) predict tau_w itself; pass it as `shear` and the
+friction part integrates that instead. The gradient fit divides a near-zero wall velocity by a
+~2e-6 chord distance, so small velocity errors become large, sign-unstable friction; on the
+AirfRANS test set the shear output's friction drag is ~70x closer to CFD (Cd_v MAE 0.00017 vs
+0.012, airfrans-fno-gnn docs/drag-field-model.md).
 """
 
 import math
@@ -49,17 +55,35 @@ def integrate(
     u_inf: float,
     chord: float = 1.0,
     nu: float = NU,
+    shear: np.ndarray | None = None,
+    normals: np.ndarray | None = None,
 ) -> Coefficients:
+    """shear: (N, 2) kinematic wall shear per point (only surface points are read), from a model
+    with a wall-shear output; None fits it from the velocity next to the wall.
+
+    normals: (N, 2) AirfRANS point normals (pointing into the airfoil). Given, each segment's
+    pressure force uses the mean of its two end points' normals times its length, which is how
+    AirfRANS's `force_coefficient` does it and so what forces-v3's drag loss and its published
+    test errors are measured with. None uses the segment's own geometric normal. The two differ
+    by ~0.0001 in Cd_p (about 1% of Cd): the AirfRANS rule is what the model was trained to.
+    """
     ring = pos[surface_order]  # counter-clockwise, trailing edge first
     p_s = pressure[surface_order]
     nxt = np.roll(np.arange(len(ring)), -1)
     seg = ring[nxt] - ring
     length = np.linalg.norm(seg, axis=1)
-    outward = np.stack([seg[:, 1], -seg[:, 0]], axis=1)  # |outward| = segment length
+    if normals is None:
+        outward = np.stack([seg[:, 1], -seg[:, 0]], axis=1)  # |outward| = segment length
+    else:
+        n_pt = np.asarray(normals, np.float64)[surface_order]
+        outward = -0.5 * (n_pt + n_pt[nxt]) * length[:, None]
     p_mid = 0.5 * (p_s + p_s[nxt])
     f_pressure = -(p_mid[:, None] * outward).sum(axis=0)
 
-    tau = wall_shear(pos, sdf, surface_order, velocity, nu)
+    if shear is None:
+        tau = wall_shear(pos, sdf, surface_order, velocity, nu)
+    else:
+        tau = np.asarray(shear, np.float64)[surface_order]
     tau_mid = 0.5 * (tau + tau[nxt])
     f_friction = (tau_mid * length[:, None]).sum(axis=0)
 

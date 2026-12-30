@@ -6,10 +6,12 @@ can be trusted, and sends the case to a CFD solver when it can't.
 > Status: **phase 3**. A chat agent (Pydantic AI, OpenAI or Claude) turns a request into
 > predictions from the GraphSAGE surrogate of
 > [airfrans-fno-gnn](https://github.com/TingluZ/airfrans-fno-gnn), run on any NACA 4- or 5-digit
-> airfoil, as the mean of a 3-seed ensemble. A trust gate marks each lift answer trusted, doubtful
-> or out of envelope, with reasons (the seeds' disagreement is the main signal); drag is flagged as
-> not validated yet. The agent says so, and numbers in its answers are checked against stored
-> results. Cases the gate doesn't trust go to an OpenFOAM worker (simpleFoam, k-omega SST, the
+> airfoil, as the mean of a 3-seed ensemble (forces-v3: a panel method's potential-flow pressure
+> as input, a wall-shear output for friction; on the 200 AirfRANS test airfoils, through this
+> app, Cl MAE 0.0085 and Cd within 4.4% of CFD at the median). A trust gate marks each answer
+> trusted, doubtful or out of envelope, with reasons; drag counts as validated only in trusted
+> cases. The agent says so, and numbers in its answers are checked against stored results.
+> Cases the gate doesn't trust go to an OpenFOAM worker (simpleFoam, k-omega SST, the
 > AirfRANS setup on a generated 68k-cell mesh: Cl within 0.004 and Cd within 3% of AirfRANS
 > CFD), whose answer replaces the surrogate's and scores it.
 
@@ -27,7 +29,7 @@ fixed error of CFD.
 cp backend/.env.example backend/.env
 # then in backend/.env set JWT_SECRET_KEY (openssl rand -hex 32) and OPENAI_API_KEY
 
-# The GNN's model files (public Hugging Face repo, ~50 MB) -> backend/artifacts/airfrans-gnn
+# The GNN's model files (public Hugging Face repo, ~90 MB, forces-v3 branch) -> backend/artifacts/airfrans-gnn
 cd backend && uv run python scripts/fetch_gnn_artifacts.py && cd ..
 # (or set PREDICTOR=thin-airfoil in backend/.env to run with the analytic baseline only)
 
@@ -68,13 +70,16 @@ the reply's text is checked against them (`docs/decisions/0007`). The model is t
 
 1. `naca.py` builds the airfoil with the same formulas AirfRANS used for its dataset.
 2. `morph.py` maps a real AirfRANS mesh onto it, keeping the boundary-layer spacing the model
-   was trained on (decision 0014). It does this for the 3 most similar of 20 template meshes.
-3. `gnn.py` runs the GraphSAGE model in NumPy (decision 0013); `forces.py` integrates pressure
-   and wall friction into Cl and Cd; `fields.py` saves the fields for the viewer
-   (`GET /api/cases/{id}/field`).
-4. `trust.py` gives the verdict: envelope and airfoil family (hard limits), then novelty against
-   the training set, disagreement between the 3 template meshes, and physics checks
-   (decision 0015).
+   was trained on (decision 0014). It does this for the 2 most similar of 20 template meshes.
+3. `panel.py` solves potential flow around the morphed airfoil (Hess-Smith panel method, once
+   per mesh; any angle is a sum of two cached unit flows), the model's extra input.
+4. `gnn.py` runs the 3 GraphSAGE seeds in NumPy (decisions 0013, 0022); `forces.py` integrates
+   their pressure and predicted wall shear into Cl and Cd; `fields.py` saves the fields for the
+   viewer (`GET /api/cases/{id}/field`). A new airfoil takes ~19 s on 4 cores, another angle on
+   it ~1.5 s.
+5. `trust.py` gives the verdict: envelope and airfoil family (hard limits), then novelty against
+   the training set, the seeds' and the meshes' disagreement, physics checks and thin-airfoil
+   theory below 10 deg (decisions 0015, 0017, 0022). Drag is validated where the case is trusted.
 
 ## Evals
 

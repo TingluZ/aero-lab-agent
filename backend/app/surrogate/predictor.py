@@ -35,6 +35,7 @@ from app.surrogate.gnn import (
 )
 from app.surrogate.morph import Outline, PointCloud, morph, template_fits, template_foil
 from app.surrogate.naca import NacaAirfoil, parse_naca
+from app.surrogate.panel import PanelField, clockwise_from_te, panel_field
 
 
 @dataclass(frozen=True)
@@ -101,12 +102,20 @@ class ThinAirfoilPredictor:
         return float(-np.trapezoid(integrand, theta) / math.pi)
 
 
-# Why drag isn't trusted (airfrans-fno-gnn docs/retrain-for-forces.md, decision 0017). No digits
-# on purpose: the agent may quote this, and its answers may only hold numbers from tools.
+# Drag notes. No digits on purpose: the agent may quote them, and its answers may only hold
+# numbers from tools.
+# A model without the wall-shear output (forces-v2 and older, decision 0017): never validated.
 GNN_DRAG_NOTE = (
     "Drag from the GNN is not validated: on the AirfRANS test airfoils its Cd error is about as "
     "large as Cd itself, it can come out negative, and it ranks airfoils in the wrong order. "
     "Lift is usable; treat Cd and L/D as unverified until a solver run checks them."
+)
+# forces-v3 (decision 0022): its drag is validated when the gate trusts the case (trust.py,
+# DRAG_VALIDATED_NOTE); otherwise the case is one the gate doubts, and this note says why not.
+GNN_V3_DRAG_NOTE = (
+    "Drag is not validated for this case: the trust gate doubts it, and the GNN's drag is only "
+    "validated where its lift is trusted. Treat Cd and L/D as unverified until a solver run "
+    "checks them."
 )
 
 
@@ -122,6 +131,16 @@ class _Prepared:
     adjacency: object
     upstream: np.ndarray  # indices of points well upstream, for the free-stream check
     grid: field_store.Geometry | None = None
+    panel: PanelField | None = None  # potential flow on this mesh, for panel-pressure models
+
+
+def mesh_panel_field(cloud: PointCloud) -> PanelField:
+    """The panel method on a morphed mesh's own surface points, as training ran it on AirfRANS's
+    outline: the same points, put clockwise from the trailing edge. ~7 s for ~180k points on 4
+    cores, once per mesh; each angle after that is a weighted sum of two cached unit flows."""
+    ring = cloud.surface_order
+    outline = cloud.pos[ring][clockwise_from_te(cloud.pos[ring])]
+    return panel_field(outline, cloud.pos)
 
 
 class GnnPredictor:
@@ -130,12 +149,16 @@ class GnnPredictor:
     The mesh morphed from the template airfoil most like the request (the smallest morph) carries
     the answer. When the export has a seed ensemble (`members/`), every seed runs on that mesh and
     the answer is the mean of their fields; how much the seeds disagree on Cl is the trust gate's
-    main warning signal. model.pt also runs on the meshes from the next templates, to check
-    that the answer doesn't depend on the mesh.
+    main warning signal. model.pt also runs on the mesh from the next template, to check that the
+    answer doesn't depend on the mesh.
+
+    N_MEMBERS = 2 meshes. Each mesh needs its own panel solution (~7 s on 4 cores, the largest
+    cost of a new airfoil), and on the 200 AirfRANS test airfoils a third mesh added nothing the
+    second didn't show (decision 0022): ~19 s for a new airfoil with 2 meshes, ~29 s with 3.
     """
 
     name = "gnn"
-    N_MEMBERS = 3
+    N_MEMBERS = 2
     UPSTREAM_X = -1.5
 
     _lock = threading.Lock()
@@ -168,7 +191,7 @@ class GnnPredictor:
                 self._loaded[self.root] = (model, seeds, templates, version)
             return self._loaded[self.root]
 
-    def _prepared(self, template: TemplateCase, foil: NacaAirfoil, k: int, grid: bool):
+    def _prepared(self, template: TemplateCase, foil: NacaAirfoil, k: int, grid: bool, panel: bool):
         key = (self.root, template.id, foil.params, foil.family)
         with self._lock:
             hit = self._cache.get(key)
@@ -187,6 +210,8 @@ class GnnPredictor:
                     self._cache.popitem(last=False)
         if grid and hit.grid is None:
             hit.grid = field_store.prepare_geometry(hit.cloud.pos, Outline(foil, 4001))
+        if panel and hit.panel is None:
+            hit.panel = mesh_panel_field(hit.cloud)
         return hit
 
     def members(self, foil: NacaAirfoil, templates: list[TemplateCase]) -> list[TemplateCase]:
@@ -209,33 +234,50 @@ class GnnPredictor:
         model, seeds, templates, version = self._artifacts()
         aoa = math.radians(case.aoa_deg)
 
-        def run(m: GnnModel, prep: _Prepared) -> np.ndarray:
+        def run(m: GnnModel, prep: _Prepared) -> tuple[np.ndarray, np.ndarray | None]:
             c = prep.cloud
-            return m.predict(
-                node_features(c.pos, c.sdf, c.normals, aoa, case.u_inf), prep.adjacency, c.surface
+            cp_inv = prep.panel.cp(aoa) if m.panel_pressure else None
+            return m.predict_all(
+                node_features(c.pos, c.sdf, c.normals, aoa, case.u_inf),
+                prep.adjacency,
+                c.surface,
+                cp_inv,
             )
 
-        def coefficients(prep: _Prepared, y: np.ndarray):
+        def coefficients(prep: _Prepared, y: np.ndarray, shear: np.ndarray | None):
             c = prep.cloud
             return integrate(
-                c.pos, c.sdf, c.surface_order, y[:, :2], y[:, 2], case.aoa_deg, case.u_inf
+                c.pos,
+                c.sdf,
+                c.surface_order,
+                y[:, :2],
+                y[:, 2],
+                case.aoa_deg,
+                case.u_inf,
+                shear=shear,
+                normals=c.normals,
             )
 
         outputs = []  # model.pt on each template's mesh: the mesh check
         for i, template in enumerate(self.members(foil, templates)):
-            prep = self._prepared(template, foil, model.k_neighbors, grid=(i == 0))
-            y = run(model, prep)
-            outputs.append((template, prep, y, coefficients(prep, y)))
+            prep = self._prepared(
+                template, foil, model.k_neighbors, grid=(i == 0), panel=model.panel_pressure
+            )
+            y, shear = run(model, prep)
+            outputs.append((template, prep, y, coefficients(prep, y, shear)))
 
-        seed_cl, single_cl = [], float(outputs[0][3].cl)
+        seed_cl, seed_cd, single_cl = [], [], float(outputs[0][3].cl)
         if seeds:
-            # the answer: mean of the seeds' fields on the first mesh. Forces are linear in the
-            # fields, so its Cl is also the mean of the seeds' Cl.
+            # the answer: mean of the seeds' fields (and wall shear) on the first mesh. Forces are
+            # linear in them, so its Cl and Cd are also the means of the seeds' Cl and Cd.
             prep = outputs[0][1]
-            ys = [run(m, prep) for m in seeds]
-            seed_cl = [float(coefficients(prep, y).cl) for y in ys]
-            y = np.mean(ys, axis=0)
-            outputs[0] = (outputs[0][0], prep, y, coefficients(prep, y))
+            runs = [run(m, prep) for m in seeds]
+            seed_coeffs = [coefficients(prep, y, sh) for y, sh in runs]
+            seed_cl = [float(k.cl) for k in seed_coeffs]
+            seed_cd = [float(k.cd) for k in seed_coeffs]
+            y = np.mean([r[0] for r in runs], axis=0)
+            shear = None if runs[0][1] is None else np.mean([r[1] for r in runs], axis=0)
+            outputs[0] = (outputs[0][0], prep, y, coefficients(prep, y, shear))
 
         template, prep, y, coeffs = outputs[0]
         c = prep.cloud
@@ -267,6 +309,9 @@ class GnnPredictor:
         cl_theory = (
             2 * math.pi * (math.radians(case.aoa_deg) - ThinAirfoilPredictor.zero_lift_angle(foil))
         )
+        # the potential-flow suction peak: how hard the leading edge is loaded. forces-v3's
+        # surface pressure is worst where this is strongest (thin sections at 12-15 deg)
+        cp_inv_min = float(prep.panel.surface_cp(aoa).min()) if prep.panel is not None else None
         return Prediction(
             cl=float(coeffs.cl),
             cd=float(coeffs.cd),
@@ -279,18 +324,23 @@ class GnnPredictor:
                 "mesh": c.meta,
                 "members": members,
                 "seed_cl": seed_cl,
+                "seed_cd": seed_cd,
                 "latency_ms": (time.perf_counter() - start) * 1e3,
-                "caveat": "drag is not validated: see the trust gate's drag note",
+                "caveat": "see the trust gate's drag flag for whether Cd is validated",
             },
             signals={
                 "cl_seeds": seed_cl,
+                "cd_seeds": seed_cd,
+                "cp_inv_min": cp_inv_min,
                 "cl_meshes": [m.get("cl_single_model", m["cl"]) for m in members],
                 "wall_slip": wall_slip,
                 "freestream_error": freestream,
                 "cd": float(coeffs.cd),
                 "cl": float(coeffs.cl),
                 "cl_theory": float(cl_theory),
-                "drag_note": GNN_DRAG_NOTE,
+                # a wall-shear model's drag can be validated by the gate (forces-v3)
+                "drag_validatable": model.wall_shear and bool(seeds),
+                "drag_note": GNN_V3_DRAG_NOTE if model.wall_shear else GNN_DRAG_NOTE,
             },
         )
 

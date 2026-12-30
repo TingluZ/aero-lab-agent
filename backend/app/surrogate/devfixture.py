@@ -1,7 +1,7 @@
 """Synthetic GNN artifacts for tests and for running the app without the real model.
 
 Same layout as the real export (airfrans-fno-gnn `afrans.serving`): model.pt, normaliser.npz,
-cases.json, cases/<id>.npz. The weights are random (tests/data/tiny_gnn.pt, written by PyTorch),
+cases.json, cases/<id>.npz. The weights are random (tests/data/tiny_gnn_v3.pt, written by PyTorch),
 and the "meshes" are built here to look like AirfRANS ones: surface points, ~40 wall-normal
 layers growing geometrically from 1e-5 chord, and a scattered outer field in the AirfRANS box
 x in [-2, 4], y in [-1.5, 1.5]. Predictions from it are meaningless numbers with the right
@@ -20,7 +20,9 @@ import numpy as np
 from app.surrogate.morph import Outline
 from app.surrogate.naca import NacaAirfoil
 
-TINY_WEIGHTS = Path(__file__).resolve().parents[2] / "tests" / "data" / "tiny_gnn.pt"
+# forces-v3's options (shape context, panel pressure, freestream units, wall shear), random
+# weights: tests/data/make_v3_reference.py
+TINY_WEIGHTS = Path(__file__).resolve().parents[2] / "tests" / "data" / "tiny_gnn_v3.pt"
 
 # (id, AirfRANS-style name): u_inf, aoa, then the NACA parameters
 FIXTURE_CASES = [
