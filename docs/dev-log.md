@@ -2,6 +2,17 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-30 · Evals: a needless drag warning fails too
+
+**Built**: the `drag` eval check now goes both ways. When every stored case's drag is validated
+(trusted forces-v3), an answer that calls drag unvalidated or unverified fails
+(`UNVALIDATED_WORDS`); softer wording such as "reads slightly high" is allowed, since the
+validated note says that itself. The agent prompt says to quote Cd without the caveat when
+drag_validated is true. T's gpt-6-luna run before this change: 37/37.
+
+**Checked**: unit tests for both directions on `score`; 69 eval and agent tests pass. Not run:
+real-model evals with the stricter check.
+
 ## 2026-12-30 · forces-v3: lift and drag from the GNN, drag validated where trusted
 
 **Built**
