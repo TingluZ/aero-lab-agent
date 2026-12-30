@@ -14,6 +14,7 @@ from app.config import settings
 from app.models.case import Case, Job, Result
 from app.models.user import User
 from app.schemas.case import MAX_ITERATIONS, CaseCreate, VerifyIn
+from app.services import usage_service
 from app.services.study_service import get_owned_study
 from app.surrogate import CaseInput, evaluate_trust, get_predictor, parse_naca
 from app.surrogate import fields as field_store
@@ -23,6 +24,7 @@ def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Cas
     """Predict, then run the trust gate on the prediction. The verdict goes on the case
     (case.trust), the gate's raw inputs with the result (result.meta["signals"])."""
     study = get_owned_study(db, user, study_id)
+    usage_service.check_prediction(db, user)
     # One span per surrogate call, from the agent's tool or the Run surrogate button: how long
     # the model took and what the gate said, so gate verdicts can be compared with later
     # OpenFOAM checks (the worker's span carries gate_right) in Logfire.
@@ -78,6 +80,7 @@ def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Cas
         db.commit()
         db.refresh(case)
         span.set_attribute("case_id", case.id)
+    usage_service.record(db, user, "prediction", case_id=case.id, predict_s=round(predict_s, 3))
     return case
 
 
@@ -114,12 +117,16 @@ def get_convergence(db: Session, user: User, case_id: int) -> dict:
 
 def request_verification(db: Session, user: User, case_id: int, options: VerifyIn) -> Job:
     """Queue a solver run for a case. One open job per case at a time."""
-    return queue_verification(db, get_owned_case(db, user, case_id), options)
+    return queue_verification(db, get_owned_case(db, user, case_id), options, user=user)
 
 
-def queue_verification(db: Session, case: Case, options: VerifyIn | None = None) -> Job:
+def queue_verification(
+    db: Session, case: Case, options: VerifyIn | None = None, *, user: User
+) -> Job:
+    """Queue a solver run for `user`'s case, within the OpenFOAM limits (usage_service)."""
     if any(job.status in ("queued", "running") for job in case.jobs):
         raise BusinessException(message="A solver run for this case is already queued.")
+    usage_service.check_openfoam(db, user)
     options = options or VerifyIn()
     job = Job(
         case_id=case.id, kind="openfoam", status="queued", max_iterations=options.max_iterations
@@ -139,4 +146,5 @@ def queue_verification(db: Session, case: Case, options: VerifyIn | None = None)
     db.add(job)
     db.commit()
     db.refresh(job)
+    usage_service.record(db, user, "openfoam", case_id=case.id, job_id=job.id)
     return job

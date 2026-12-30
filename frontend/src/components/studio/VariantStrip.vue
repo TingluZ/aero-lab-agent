@@ -44,7 +44,7 @@
           <i v-if="cfd(c).state === 'running'" class="ring" />{{ cfd(c).label }}
         </span>
         <button
-          v-else
+          v-else-if="canVerify"
           class="btn ghost"
           title="Queue an OpenFOAM run for this case"
           @click.stop="emit('verify', c.id)"
@@ -52,7 +52,7 @@
           Verify CFD
         </button>
         <button
-          v-if="c.jobs.at(-1)?.can_continue"
+          v-if="canVerify && c.jobs.at(-1)?.can_continue"
           class="btn ghost"
           :title="`Go on from where the run stopped, for ${CONTINUE_BY} more iterations. Other amounts are under CFD run.`"
           @click.stop="emit('verify', c.id, { continue_by: CONTINUE_BY })"
@@ -60,7 +60,7 @@
           Continue
         </button>
         <button
-          v-else-if="cfd(c).state === 'failed'"
+          v-else-if="canVerify && cfd(c).state === 'failed'"
           class="btn ghost"
           title="Open CFD run to choose an iteration limit and run it again"
           @click.stop="emit('open-cfd', c.id)"
@@ -85,7 +85,15 @@ import { coeff, dragNote, fmt, latest } from '@/lib/trust'
 import { CONTINUE_BY } from '@/lib/cfd'
 import type { Case, VerifyOptions } from '@/types/api'
 
-const props = defineProps<{ cases: Case[]; selectedId: number | null; baselineId: number | null }>()
+const props = withDefaults(
+  defineProps<{
+    cases: Case[]
+    selectedId: number | null
+    baselineId: number | null
+    canVerify?: boolean // false for guests: OpenFOAM needs an account
+  }>(),
+  { canVerify: true }
+)
 const emit = defineEmits<{
   select: [id: number]
   baseline: [id: number]

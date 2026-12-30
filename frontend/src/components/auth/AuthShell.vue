@@ -292,4 +292,42 @@ h1 {
 .auth-form .switch a {
   font-weight: 600;
 }
+.auth-form .or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 12px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.auth-form .or::before,
+.auth-form .or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+.auth-form .turnstile {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.auth-form .guest {
+  width: 100%;
+  height: 42px;
+  font-weight: 600;
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--line-2);
+  --el-button-text-color: var(--text);
+  --el-button-hover-bg-color: var(--accent-dim);
+  --el-button-hover-border-color: var(--accent);
+  --el-button-hover-text-color: var(--text);
+}
+.auth-form .note {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
 </style>

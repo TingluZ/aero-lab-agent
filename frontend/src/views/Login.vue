@@ -33,19 +33,39 @@
           >Sign in</el-button
         >
       </el-form>
-      <p class="switch">
+      <template v-if="config?.guest_enabled">
+        <div class="or"><span>or</span></div>
+        <div v-if="config.turnstile_site_key" ref="turnstileEl" class="turnstile" />
+        <el-button
+          class="guest"
+          size="large"
+          :loading="guestLoading"
+          :disabled="!!config.turnstile_site_key && !turnstileToken"
+          @click="tryAsGuest"
+          >Try as guest</el-button
+        >
+        <p class="note">
+          Guests can send {{ config.guest_chat_per_day }} messages a day to the agent and its
+          surrogate model; OpenFOAM runs need an account. Guest studies are private and deleted
+          after {{ config.guest_retention_days }} days. To enforce the daily limits, the server
+          keeps a scrambled form of your network address that changes every day, never the address
+          itself.
+        </p>
+      </template>
+      <p v-if="config?.signup_open" class="switch">
         New to AeroLab? <router-link to="/register">Create an account</router-link>
       </p>
+      <p v-else-if="config" class="switch">Need an account? To get one, {{ config.contact }}.</p>
     </div>
   </AuthShell>
 </template>
 
 <script setup>
 import router from '@/router'
-import { reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { User, Lock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { loginApi } from '@/api/auth'
+import { authConfigApi, guestLoginApi, loginApi } from '@/api/auth'
 import AuthShell from '@/components/auth/AuthShell.vue'
 import { useUser } from '@/utils/user'
 
@@ -63,6 +83,59 @@ const loadingValue = ref(false)
 const rules = {
   username: [{ required: true, message: 'Please input username', trigger: 'blur' }],
   password: [{ required: true, message: 'Please input password', trigger: 'blur' }]
+}
+
+// What this deployment offers: open sign-up or not, guest access, the bot check
+const config = ref(null)
+const guestLoading = ref(false)
+const turnstileEl = ref()
+const turnstileToken = ref('')
+
+const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve(window.turnstile)
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = TURNSTILE_SRC
+    script.async = true
+    script.onload = () => resolve(window.turnstile)
+    script.onerror = reject
+    document.head.appendChild(script)
+  })
+}
+
+onMounted(async () => {
+  const res = await authConfigApi().catch(() => null)
+  if (res?.code !== 200) return
+  config.value = res.data
+  if (res.data.guest_enabled && res.data.turnstile_site_key) {
+    await nextTick()
+    const turnstile = await loadTurnstile().catch(() => null)
+    if (!turnstile || !turnstileEl.value) return
+    turnstile.render(turnstileEl.value, {
+      sitekey: res.data.turnstile_site_key,
+      theme: 'dark',
+      callback: (token) => (turnstileToken.value = token),
+      'expired-callback': () => (turnstileToken.value = '')
+    })
+  }
+})
+
+const tryAsGuest = async () => {
+  guestLoading.value = true
+  try {
+    const res = await guestLoginApi({ turnstile_token: turnstileToken.value || null })
+    if (res.code === 200) {
+      saveLoginData(res.data)
+      await router.push('/studio')
+    } else if (window.turnstile) {
+      window.turnstile.reset() // a token is single-use
+      turnstileToken.value = ''
+    }
+  } finally {
+    guestLoading.value = false
+  }
 }
 
 const login = async () => {

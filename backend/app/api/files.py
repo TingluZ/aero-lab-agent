@@ -1,21 +1,24 @@
 import os
 import shutil
-import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 
 from app.common.exceptions import BusinessException
 from app.common.response import Response
 from app.config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE, settings
+from app.dependencies.auth import get_member
+from app.models.user import User
 from app.schemas.file import FileResponse
 
 router = APIRouter(prefix="/files", tags=["File management"])
 
 
 @router.post("/upload")
-def upload(file: UploadFile = File(...)):
+def upload(file: UploadFile = File(...), user: User = Depends(get_member)):
+    """Upload a file (accounts only). Only images are served back, at /uploads/<name>, for
+    avatars; other files are kept but never served publicly."""
     if not file.filename:
         raise BusinessException(message="File name cannot be empty.")
 
@@ -32,7 +35,8 @@ def upload(file: UploadFile = File(...)):
             message=f"File size cannot exceed {MAX_FILE_SIZE // 1024 // 1024}MB"
         )
     # set unique file name
-    disk_name = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}{ext}"
+    # a full random name: served images can't be found by guessing
+    disk_name = f"{uuid.uuid4().hex}{ext}"
     save_path = settings.UPLOAD_DIR / disk_name
 
     with open(save_path, "wb") as f:

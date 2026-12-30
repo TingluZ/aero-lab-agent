@@ -71,7 +71,12 @@ import { axisStyle, echarts, legendStyle, tooltipStyle } from '@/lib/echarts'
 import { CONTINUE_BY, CONTINUE_CHOICES, DEFAULT_CAP, MAX_CAP, MIN_CAP } from '@/lib/cfd'
 import type { Convergence, Job, VerifyOptions } from '@/types/api'
 
-const props = defineProps<{ conv: Convergence | null; job?: Job; disabled?: boolean }>()
+const props = defineProps<{
+  conv: Convergence | null
+  job?: Job
+  disabled?: boolean
+  locked?: string // why this account can't start runs (guests); hides the run controls
+}>()
 const emit = defineEmits<{ run: [options: VerifyOptions] }>()
 
 // Starting or continuing a run. After one that hit its limit, suggest a higher one: the same
@@ -85,7 +90,8 @@ const capOk = computed(
 )
 const sent = ref(false) // one click, one job
 const canStart = computed(
-  () => !props.disabled && !sent.value && (!props.job || props.job.status === 'failed')
+  () =>
+    !props.disabled && !props.locked && !sent.value && (!props.job || props.job.status === 'failed')
 )
 function start(options: VerifyOptions) {
   sent.value = true
@@ -147,13 +153,15 @@ const hasData = computed(
   () => (p.value.residuals?.it?.length ?? 0) > 0 || (p.value.forces?.it?.length ?? 0) > 0
 )
 const emptyText = computed(() =>
-  !props.conv
-    ? 'No OpenFOAM run for this case yet.'
-    : status.value === 'queued'
-      ? 'Waiting for the worker. It runs one case at a time.'
-      : status.value === 'failed'
-        ? 'The run stopped before the solver reported any iterations.'
-        : 'Preparing the case. Curves appear once simpleFoam starts.'
+  !props.conv && props.locked
+    ? props.locked
+    : !props.conv
+      ? 'No OpenFOAM run for this case yet.'
+      : status.value === 'queued'
+        ? 'Waiting for the worker. It runs one case at a time.'
+        : status.value === 'failed'
+          ? 'The run stopped before the solver reported any iterations.'
+          : 'Preparing the case. Curves appear once simpleFoam starts.'
 )
 
 function duration(s: number) {

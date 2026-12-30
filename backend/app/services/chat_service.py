@@ -25,6 +25,7 @@ from app.common.exceptions import BusinessException
 from app.llm import LLMConfigError, get_model
 from app.models.message import Message
 from app.models.user import User
+from app.services import usage_service
 from app.services.study_service import get_owned_study
 
 HISTORY_TURNS = 10  # earlier turns replayed to the model; older ones stay stored but unsent
@@ -33,8 +34,11 @@ LIMITS = UsageLimits(request_limit=12)  # model calls per turn: stops a looping 
 _agent = build_agent()
 
 
-def chat(db: Session, user: User, study_id: int, text: str, model=None) -> Message:
+def chat(
+    db: Session, user: User, study_id: int, text: str, model=None, ip_hash: str | None = None
+) -> Message:
     study = get_owned_study(db, user, study_id)
+    usage_service.check_chat(db, user, ip_hash)
     try:
         model = model or get_model()
     except LLMConfigError as exc:
@@ -47,6 +51,7 @@ def chat(db: Session, user: User, study_id: int, text: str, model=None) -> Messa
 
     db.add(Message(study_id=study.id, role="user", content=text))
     db.commit()
+    usage_service.record(db, user, "chat", ip_hash, study_id=study.id)
 
     deps = AgentDeps(db=db, user=user, study=study)
     for past in study.messages:

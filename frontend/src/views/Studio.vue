@@ -20,13 +20,25 @@
         >
       </nav>
       <div class="right">
+        <span
+          v-if="usage?.chat_limit_per_day != null"
+          class="quota"
+          :title="
+            isGuest ? `Guest session: the surrogate only. For OpenFOAM runs, ${usage.contact}.` : ''
+          "
+          >{{ isGuest ? 'Guest · ' : ''
+          }}{{ Math.max(0, usage.chat_limit_per_day - usage.chat_used_today) }} of
+          {{ usage.chat_limit_per_day }} messages left today</span
+        >
         <span class="status"><i class="live" />API</span>
         <el-dropdown trigger="click" @command="onUserCommand">
           <button class="btn ghost user">{{ userInfo?.name ?? 'Account' }} ▾</button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="profile">Profile</el-dropdown-item>
-              <el-dropdown-item command="password">Change password</el-dropdown-item>
+              <template v-if="!isGuest">
+                <el-dropdown-item command="profile">Profile</el-dropdown-item>
+                <el-dropdown-item command="password">Change password</el-dropdown-item>
+              </template>
               <el-dropdown-item v-if="userInfo?.role === 'admin'" command="user"
                 >Users</el-dropdown-item
               >
@@ -239,6 +251,7 @@
               :conv="convergence"
               :job="selected?.jobs.at(-1)"
               :disabled="!selected"
+              :locked="cfdLocked"
               @run="caseId != null && verify(caseId, $event)"
             />
             <LiftCurve v-else :cases="cases" :selected-id="caseId" @select="selectCase" />
@@ -251,6 +264,7 @@
           :cases="cases"
           :selected-id="caseId"
           :baseline-id="baselineId"
+          :can-verify="!cfdLocked"
           @select="selectCase"
           @baseline="setBaseline"
           @verify="verify"
@@ -325,6 +339,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { logout } from '@/utils/auth'
+import { getUsageApi } from '@/api/user'
 import { useUser } from '@/utils/user'
 import AgentPanel from '@/components/studio/AgentPanel.vue'
 import CaseTree from '@/components/studio/CaseTree.vue'
@@ -364,6 +379,25 @@ import type {
 } from '@/types/api'
 
 const { userInfo } = useUser()
+// Today's usage against the demo's daily limits (GET /api/user/usage)
+const usage = ref<{
+  role: string
+  can_run_openfoam: boolean
+  chat_used_today: number
+  chat_limit_per_day: number | null
+  contact: string
+} | null>(null)
+const isGuest = computed(() => (usage.value?.role ?? userInfo.value?.role) === 'guest')
+const cfdLocked = computed(() =>
+  isGuest.value
+    ? `OpenFOAM runs need an account. Guests get the surrogate only; for an account, ${usage.value?.contact ?? 'contact the site owner'}.`
+    : undefined
+)
+async function loadUsage() {
+  // the response interceptor unwraps axios responses to the API's {code, data} envelope
+  const res = (await getUsageApi().catch(() => null)) as { code?: number; data?: any } | null
+  if (res?.code === 200) usage.value = res.data
+}
 const route = useRoute()
 const { wanted: layout, size, resize, reset } = useLayout()
 let dragFrom = 0 // the panel's size when the current drag began
@@ -646,6 +680,7 @@ async function sendChat(text: string) {
     await chatApi(studyId.value, text)
   } finally {
     sending.value = false
+    loadUsage()
     await loadStudies() // the agent may have renamed the study
     await selectStudy(studyId.value)
   }
@@ -673,6 +708,7 @@ function onUserCommand(cmd: string) {
 }
 
 onMounted(async () => {
+  loadUsage()
   await loadStudies()
   const view = savedView()
   const id = studies.value.some((s) => s.id === view.study) ? view.study : studies.value.at(-1)?.id
@@ -752,6 +788,10 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 }
 .user {
   color: var(--text-2);
+}
+.quota {
+  font-size: 11px;
+  color: var(--text-3);
 }
 
 /* a hidden side panel: a thin strip that opens it again */

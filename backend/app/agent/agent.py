@@ -20,12 +20,13 @@ from sqlalchemy.orm import Session
 
 from app.agent.grounding import flatten_numbers, numbers_in, ungrounded_numbers
 from app.agent.report import case_row, compare, drag_notes, without_note
+from app.common.exceptions import BusinessException
 from app.config import settings
 from app.models.case import Case
 from app.models.study import Study
 from app.models.user import User
 from app.schemas.case import CaseCreate
-from app.services import case_service
+from app.services import case_service, usage_service
 from app.surrogate.envelope import (
     AOA_MAX_DEG,
     AOA_MIN_DEG,
@@ -193,11 +194,22 @@ def predict(
 
     existing = {(c.airfoil, c.aoa_deg, c.u_inf): c for c in _study_cases(ctx.deps)}
     rows = []
+    limit = None
     for angle in aoa_deg:
         data = CaseCreate(airfoil=airfoil, aoa_deg=angle, u_inf=speed)
         case = existing.get((data.airfoil, data.aoa_deg, data.u_inf))
         if case is None:  # reuse a stored prediction rather than duplicate it
-            case = case_service.create_case(ctx.deps.db, ctx.deps.user, ctx.deps.study.id, data)
+            try:
+                case = case_service.create_case(ctx.deps.db, ctx.deps.user, ctx.deps.study.id, data)
+            except BusinessException as exc:
+                if exc.code != 429:
+                    raise
+                limit = exc.message  # a daily limit: report what was predicted before it
+                if not rows:
+                    out = {"error": "limit_reached", "message": f"{limit} Tell the user."}
+                    ctx.deps.allow(out)
+                    return out
+                break
         rows.append(case_row(case))
     ctx.deps.touch([r["case_id"] for r in rows])
     queued = _queue_solver_checks(ctx.deps, rows)
@@ -210,6 +222,12 @@ def predict(
     }
     if queued:
         out["solver_checks_queued"] = queued
+    elif out["not_trusted"] and (
+        refusal := usage_service.openfoam_refusal(ctx.deps.db, ctx.deps.user)
+    ):
+        out["solver_check_not_queued"] = refusal
+    if limit:
+        out["limit_reached"] = f"Only the angles listed were predicted: {limit}"
     if notes := drag_notes(rows):
         out["drag_note"] = notes
     ctx.deps.allow(out)
@@ -225,7 +243,9 @@ def _queue_solver_checks(deps: AgentDeps, rows: list[dict]) -> list[int]:
             break
         if row["trust_verdict"] == "trusted" or row["status"] != "predicted":
             continue
-        case_service.queue_verification(deps.db, deps.db.get(Case, row["case_id"]))
+        if usage_service.openfoam_refusal(deps.db, deps.user):
+            break  # guests, or an account at its OpenFOAM limit: no automatic check
+        case_service.queue_verification(deps.db, deps.db.get(Case, row["case_id"]), user=deps.user)
         deps.solver_checks += 1
         queued.append(row["case_id"])
     return queued

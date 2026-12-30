@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.common.response import Response
@@ -8,7 +8,7 @@ from app.models.user import User
 from app.schemas.case import CaseCreate, CaseOut, JobOut, VerifyIn
 from app.schemas.message import ChatIn, MessageOut
 from app.schemas.study import StudyCreate, StudyOut, StudyUpdate
-from app.services import case_service, chat_service, study_service
+from app.services import case_service, chat_service, study_service, usage_service
 
 router = APIRouter(tags=["Studies and cases"])
 
@@ -121,13 +121,15 @@ def list_messages(
 def chat(
     study_id: int,
     data: ChatIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Ask the agent. Returns its reply, with a table built from the stored results it used.
     A plain `def` route: FastAPI runs it in a worker thread, so the blocking LLM call doesn't
     stall other requests."""
-    reply = chat_service.chat(db, user, study_id, data.message)
+    ip_hash = usage_service.request_ip_hash(request)
+    reply = chat_service.chat(db, user, study_id, data.message, ip_hash=ip_hash)
     return Response.success(data=_message_out(reply))
 
 
