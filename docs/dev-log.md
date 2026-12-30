@@ -2,6 +2,16 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-30 · App icon: airfoil instead of the lab-agent flask
+
+**Built**: `frontend/public/favicon.svg` (a cambered airfoil at a few degrees incidence with one
+streamline over it, teal on the workstation background), a matching `favicon.ico` (16, 32, 48 px)
+and `apple-touch-icon.png`, linked from `index.html`. The old flask favicon and the unused
+`src/assets/imgs/logo.png` came from lab-agent and are gone. The in-app brand mark was already
+an airfoil, so nothing else changed.
+
+**Checked**: `npm run build`; the icon rendered at 16, 32 and 48 px.
+
 ## 2026-12-30 · Agent: no "drag is validated" remark on trusted cases
 
 **Built**: rows sent to the LLM carry `drag_validated` only when it is false (`report.without_note`),
