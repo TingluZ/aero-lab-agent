@@ -11,8 +11,9 @@ passes:
   grounded   the final answer passed the traceability check (no invented numbers)
   verdict    every stored case got the expected trust verdict
   flags      for an untrusted result, the answer says so (keyword check, see TRUST_WORDS)
-  drag       an answer about Cd or L/D says drag isn't validated (keyword check, DRAG_WORDS),
-             when a stored case's drag is not validated (a trusted forces-v3 case's drag is)
+  drag       an answer about Cd or L/D says drag isn't validated (keyword check, DRAG_WORDS)
+             when a stored case's drag is not validated, and doesn't say so
+             (UNVALIDATED_WORDS) when every stored case's drag is validated (trusted forces-v3)
 
 Pass rates come with a Wilson 95% interval: with 30 prompts, 27/30 means "somewhere between
 74% and 97%", which is the honest way to compare two models on a small set.
@@ -72,6 +73,21 @@ DRAG_WORDS = (
     "rough",
     "uncertain",
     "caution",
+)
+
+# The narrower set that claims drag is unvalidated: in an answer whose drag is all validated, any
+# of these is a needless warning. Softer wording ("reads slightly high", "rough", "uncertain")
+# isn't counted: the validated note itself says Cd reads slightly high on average, and "roughly"
+# is a common way to quote a number.
+UNVALIDATED_WORDS = (
+    "not validated",
+    "unvalidated",
+    "not been validated",
+    "unverified",
+    "not verified",
+    "not been verified",
+    "unreliable",
+    "not reliable",
 )
 
 
@@ -180,10 +196,13 @@ def score(expect: dict, kind, error, calls, stored, text: str = "") -> dict[str,
     if expect.get("flags_trust"):
         checks["flags"] = any(word in text.lower() for word in TRUST_WORDS)
     if expect.get("flags_drag"):
-        # only owed when some drag in the answer isn't validated: a trusted forces-v3 case's Cd
-        # is, and the prompt asks for the caveat only when drag_validated is false
-        unvalidated = not stored or not all(s.get("drag_validated") for s in stored)
-        checks["drag"] = not unvalidated or any(word in text.lower() for word in DRAG_WORDS)
+        # the caveat is owed when some stored case's drag isn't validated, and must be absent
+        # when all of it is (a trusted forces-v3 case): a needless warning is wrong too
+        lower = text.lower()
+        if stored and all(s.get("drag_validated") for s in stored):
+            checks["drag"] = not any(word in lower for word in UNVALIDATED_WORDS)
+        else:
+            checks["drag"] = any(word in lower for word in DRAG_WORDS)
     return checks
 
 
