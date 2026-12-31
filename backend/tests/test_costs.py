@@ -69,38 +69,43 @@ def test_budget_pauses_everyone_but_admins(db, monkeypatch):
     assert usage_service.openfoam_refusal(db, admin) is None
 
 
-def test_cost_report_is_admin_only_and_pools_guests(client, db):
+def test_cost_report_is_admin_only_with_a_row_per_guest(client, db):
     headers = register_and_login(client, "root", "admin-password-1")
     db.query(User).filter_by(username="root").update({"role": "admin"})
     db.commit()
     root = db.query(User).filter_by(username="root").one()
+    member = register_and_login(client, "eve", "another-password")
+    assert client.get("/api/admin/costs", headers=member).json()["code"] == 403
     g1, g2, ada = (
         make_user(db, "guest-1", "guest"),
         make_user(db, "guest-2", "guest"),
         make_user(db, "ada"),
     )
-    usage_service.record(db, g1, "chat", cost_usd=0.002)
-    usage_service.record(db, g2, "chat", cost_usd=0.003)
+    usage_service.record(db, g1, "chat", ip_hash="abcdef0123", cost_usd=0.002)
+    usage_service.record(db, g1, "chat", ip_hash="abcdef0123", cost_usd=0.001)
+    usage_service.record(db, g2, "chat", ip_hash="abcdef0123", cost_usd=0.003)
+    gone = make_user(db, "guest-3", "guest")
+    usage_service.record(db, gone, "chat", cost_usd=0.004)
+    db.delete(gone)  # purged: its usage stays, without an account (last id, so not reused)
+    db.commit()
     usage_service.record(db, ada, "openfoam", cost_usd=0.05)
     usage_service.record(db, root, "prediction", cost_usd=0.001)
 
-    member = register_and_login(client, "eve", "another-password")
-    assert client.get("/api/admin/costs", headers=member).json()["code"] == 403
-
     data = client.get("/api/admin/costs", headers=headers).json()["data"]
-    assert data["total_usd"] == pytest.approx(0.056)
+    assert data["total_usd"] == pytest.approx(0.061)
     assert data["guest_accounts"] == 2
     rows = {r["name"]: r for r in data["by_user"]}
-    assert rows["All guests"]["chat"] == 2 and rows["All guests"]["cost_usd"] == pytest.approx(
-        0.005
-    )
+    first = rows[f"Guest {g1.id}"]
+    assert first["chat"] == 2 and first["cost_usd"] == pytest.approx(0.003)
+    assert first["networks"] == rows[f"Guest {g2.id}"]["networks"] == ["abcdef"]
+    assert rows["Deleted guests"]["cost_usd"] == pytest.approx(0.004)
     assert rows["ada"]["openfoam"] == 1
     assert {k["kind"]: k["count"] for k in data["by_kind"]} == {
-        "chat": 2,
+        "chat": 4,
         "openfoam": 1,
         "prediction": 1,
     }
-    assert len(data["by_day"]) == 1 and data["by_day"][0]["chat"] == 2
+    assert len(data["by_day"]) == 1 and data["by_day"][0]["chat"] == 4
     assert client.get("/api/admin/costs?month=2026-13", headers=headers).json()["code"] == 422
     other = client.get("/api/admin/costs?month=2020-01", headers=headers).json()["data"]
     assert other["total_usd"] == 0 and other["month"] == "2020-01"

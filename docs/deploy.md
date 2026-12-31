@@ -243,6 +243,65 @@ Jobs > aero-openfoam in the console.
 - To stop runs: `gcloud run services update aero-api --region "$REGION"
   --update-env-vars OPENFOAM_ENABLED=false`.
 
+## 10. Opening to guests
+
+Guests get the surrogate and the agent with daily limits (decision 0023); they can't start
+OpenFOAM runs, upload files or see anyone else's studies. Do these in order, with the
+variables from step 9 set and
+`export API=$(gcloud run services describe aero-api --region "$REGION" --format 'value(status.url)')`.
+
+**Visitor addresses.** The per-address limits need `FORWARDED_HOPS=1` to pick the visitor's
+address rather than Google's front end. Signed in as admin, send one chat message from a
+computer on Wi-Fi and one from a phone on mobile data, then in Supabase > SQL editor:
+
+```sql
+select role, ip_hash, create_time from usage_events where kind = 'chat' order by id desc limit 4;
+```
+
+Two different `ip_hash` values: correct. The same value for both: every visitor would share one
+address and its limits; stop here.
+
+**Guests on, bot check off, and the test script.** A script can't pass the bot check, so test
+first without it (minutes; the 300-messages-a-day pool still applies):
+
+```bash
+gcloud run services update aero-api --region "$REGION" \
+  --update-env-vars GUEST_ENABLED=true,LIMIT_CONTACT="message me on LinkedIn"
+cd backend
+uv run python scripts/smoke_demo.py --api "$API"
+```
+
+It starts two guest sessions and checks that guest B can't read or change guest A's study,
+case, fields, CFD run or messages, and that a guest can't start OpenFOAM, upload, open Costs or
+manage users, and that sign-up is closed. Then it signs in as admin (asks for the password) and
+sends four new-airfoil predictions at once: all four should succeed, the slowest within about a
+minute (at most `PREDICT_AT_ONCE`, 2, run together; the rest wait). Watch Cloud Run > aero-api >
+Metrics > Memory utilization meanwhile; it should stay under about 80%. Everything the script
+creates is deleted at the end. Also open the Vercel address in a normal and a private window,
+start a guest in each, and check that neither sees the other's study.
+
+**Cloudflare Turnstile** (free): dash.cloudflare.com > Turnstile > Add widget. Hostname: the
+Vercel production domain (as in `CORS_ORIGINS`). Widget mode: Managed. It shows a site key
+(public) and a secret key. The secret goes into Secret Manager, the site key into a setting; the
+frontend reads the site key from the API, so Vercel needs no change.
+
+```bash
+read -rs V && printf '%s' "$V" | gcloud secrets create aero-turnstile-secret --data-file=-; unset V
+gcloud secrets add-iam-policy-binding aero-turnstile-secret \
+  --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+read -r SITE_KEY
+gcloud run services update aero-api --region "$REGION" \
+  --update-secrets TURNSTILE_SECRET_KEY=aero-turnstile-secret:latest \
+  --update-env-vars TURNSTILE_SITE_KEY="$SITE_KEY"
+```
+
+Reload the sign-in page: "Try as guest" now shows the check and stays disabled until it passes.
+To close guest access again: `--update-env-vars GUEST_ENABLED=false`.
+
+Costs lists each guest account as its own row ("Guest 12"), with a short network value: guests
+with the same value on the same day came from the same address. Guest accounts are deleted
+after 7 days; their costs then appear under "Deleted guests".
+
 ## Costs
 
 Every chat turn, prediction and OpenFOAM run is stored with an estimated cost (decision 0025):
@@ -260,11 +319,5 @@ the app. Change any of these with
   after the instance wakes takes about 25 s (start-up plus the panel method); later ones about
   15 s, a new angle on the same airfoil about 2 s.
 - Logs: `gcloud run services logs read aero-api --region "$REGION" --limit 50`.
-- `FORWARDED_HOPS=1` takes the last `X-Forwarded-For` entry as the visitor's address; confirm on
-  the first deployment that two different networks give two different `ip_hash` values in
-  `usage_events` before guests are let in.
-
-## Later
-
-- Guests: set `GUEST_ENABLED=true`, `TURNSTILE_SITE_KEY` (env) and a `TURNSTILE_SECRET_KEY`
-  secret, and `LIMIT_CONTACT` to how visitors reach the owner.
+- `FORWARDED_HOPS=1` takes the last `X-Forwarded-For` entry as the visitor's address; step 10
+  checks it before guests are let in.

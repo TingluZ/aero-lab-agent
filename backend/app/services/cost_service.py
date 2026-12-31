@@ -59,11 +59,14 @@ def report(db: Session, month: str | None = None) -> dict:
         day["cost_usd"] += cost(e)
         day["chat"] += e.kind == "chat"
         if e.role == "guest":
-            # guests are one row: one visitor can be several guest accounts
-            key, label_ = "guests", "All guests"
-            if e.user_id is not None:
+            # one row per guest account; one visitor can be several (a private window, another
+            # device), and the network column shows guests that came from the same address
+            if e.user_id in names:  # SQLite keeps the id of a deleted account; PostgreSQL nulls it
                 guests.add(e.user_id)
                 day["guests"].add(e.user_id)
+                key, label_ = f"user:{e.user_id}", f"Guest {e.user_id}"
+            else:  # the account was purged after GUEST_RETENTION_DAYS
+                key, label_ = "guests", "Deleted guests"
         else:
             key = f"user:{e.user_id}"
             label_ = names.get(e.user_id, "deleted account")
@@ -76,9 +79,12 @@ def report(db: Session, month: str | None = None) -> dict:
                 "predictions": 0,
                 "openfoam": 0,
                 "cost_usd": 0.0,
+                "networks": set(),
             },
         )
         row["cost_usd"] += cost(e)
+        if e.ip_hash:
+            row["networks"].add(e.ip_hash[:6])
         if e.kind in ("chat", "openfoam"):
             row[e.kind] += 1
         elif e.kind == "prediction":
@@ -107,7 +113,10 @@ def report(db: Session, month: str | None = None) -> dict:
             for d, v in sorted(by_day.items())
         ],
         "by_user": sorted(
-            ({**v, "cost_usd": round(v["cost_usd"], 4)} for v in by_user.values()),
+            (
+                {**v, "cost_usd": round(v["cost_usd"], 4), "networks": sorted(v["networks"])}
+                for v in by_user.values()
+            ),
             key=lambda r: -r["cost_usd"],
         ),
         "rates": {

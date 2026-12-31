@@ -24,3 +24,8 @@ and account, with all guests as one row.
 which visitor caused a cost; estimates are immediate and per action. List prices ignore free
 tiers, so the estimate errs high, which is the safe side for a cap, and matches how Google's
 spend cap counts. Fixed costs (image storage, the bucket) are cents and left out.
+
+**Update (2026-12-31).** The report shows one row per guest account instead of one "All
+guests" row, so a single guest using up the budget stands out, with the first characters of the
+daily-salted address hash as a "network" column (guests sharing it on a day came from the same
+address). Usage of purged guest accounts is shown as "Deleted guests".
