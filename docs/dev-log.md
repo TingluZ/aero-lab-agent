@@ -2,6 +2,22 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-31 · Ready for guests: per-guest costs, prediction limit, live check script
+
+**Changed**
+- Costs: one row per guest account ("Guest 12") with a short network value from the address
+  hash; purged guests' usage shows as "Deleted guests" (decision 0025, update).
+- `PREDICT_AT_ONCE` (2): GNN predictions beyond it wait, so several new airfoils at once can't
+  exhaust the 4 GB instance (about 1.2 GB each).
+- `scripts/smoke_demo.py`: run against a deployed API; checks guest isolation and restrictions
+  and times parallel predictions as admin, then deletes what it made.
+- `docs/deploy.md` step 10: address check, guests on, the script, Cloudflare Turnstile keys.
+  `LIMIT_CONTACT` is "message me on LinkedIn".
+
+**Checked**: 220 tests pass (1 new for the prediction limit; the costs test now covers guest
+rows), ruff, `npm run build`; the script against a local server with guests on and sign-up
+closed: all checks passed.
+
 ## 2026-12-31 · OpenFOAM runs as a Cloud Run job
 
 **Built** (decision 0026)

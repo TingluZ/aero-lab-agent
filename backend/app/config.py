@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # Which surrogate answers predictions: "gnn" (the AirfRANS GraphSAGE model) or
     # "thin-airfoil" (analytic baseline, needs no model files).
     PREDICTOR: str = "gnn"
+    # GNN predictions running at once in one process; more wait their turn. Each new airfoil
+    # peaks at about 1.2 GB, so 2 keeps a 4 GB Cloud Run instance clear of its memory limit.
+    PREDICT_AT_ONCE: int = 2
     # The GNN's files (model.pt, normaliser.npz, cases/): scripts/fetch_gnn_artifacts.py.
     GNN_ARTIFACT_DIR: Path = BASE_DIR / "artifacts" / "airfrans-gnn"
     # Predicted fields, one .npz per result, read by GET /api/cases/{id}/field.

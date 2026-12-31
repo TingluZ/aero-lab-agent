@@ -57,3 +57,36 @@ def test_envelope():
 def test_unknown_predictor():
     with pytest.raises(ValueError, match="Unknown predictor"):
         get_predictor("magic")
+
+
+def test_gnn_predictions_beyond_the_limit_wait_their_turn(monkeypatch):
+    import threading
+    import time
+
+    from app.config import settings
+    from app.surrogate.predictor import GnnPredictor
+
+    monkeypatch.setattr(settings, "PREDICT_AT_ONCE", 2)
+    monkeypatch.setattr(GnnPredictor, "_slot_sem", None)
+    running, peak, guard = 0, 0, threading.Lock()
+
+    def slow(self, case, foil):
+        nonlocal running, peak
+        with guard:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.05)
+        with guard:
+            running -= 1
+
+    monkeypatch.setattr(GnnPredictor, "_predict", slow)
+    case = CaseInput(airfoil="NACA 2412", aoa_deg=4, u_inf=50)
+    threads = [
+        threading.Thread(target=GnnPredictor(artifact_dir="x").predict, args=(case,))
+        for _ in range(6)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak == 2

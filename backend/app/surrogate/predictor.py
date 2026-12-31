@@ -162,6 +162,7 @@ class GnnPredictor:
     UPSTREAM_X = -1.5
 
     _lock = threading.Lock()
+    _slot_sem: threading.BoundedSemaphore | None = None
     _loaded: dict[Path, tuple] = {}
     _cache: OrderedDict = OrderedDict()
     CACHE_SIZE = 12
@@ -228,7 +229,24 @@ class GnnPredictor:
     # --- prediction ---------------------------------------------------------------------------
     def predict(self, case: CaseInput, foil: NacaAirfoil | None = None) -> Prediction:
         """foil: only for validation on AirfRANS cases, whose NACA parameters aren't integers
-        (scripts/validate_gnn.py); the app always parses case.airfoil."""
+        (scripts/validate_gnn.py); the app always parses case.airfoil.
+
+        At most PREDICT_AT_ONCE predictions run at a time; the rest wait. A new airfoil peaks at
+        about 1.2 GB, so a 4 GB instance serving several requests at once could otherwise run
+        out of memory, while a wait costs little: a cached airfoil takes about 1.5 s."""
+        with self._slots():
+            return self._predict(case, foil)
+
+    @classmethod
+    def _slots(cls) -> threading.BoundedSemaphore:
+        with cls._lock:
+            if cls._slot_sem is None:
+                from app.config import settings
+
+                cls._slot_sem = threading.BoundedSemaphore(max(settings.PREDICT_AT_ONCE, 1))
+            return cls._slot_sem
+
+    def _predict(self, case: CaseInput, foil: NacaAirfoil | None) -> Prediction:
         start = time.perf_counter()
         foil = foil or parse_naca(case.airfoil)
         model, seeds, templates, version = self._artifacts()

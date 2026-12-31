@@ -54,10 +54,19 @@
         <el-table-column prop="chat" label="Messages" align="right" />
         <el-table-column prop="predictions" label="Predictions" align="right" />
         <el-table-column prop="openfoam" label="OpenFOAM" align="right" />
+        <el-table-column label="Network" min-width="110">
+          <template #default="{ row }">
+            <span class="mono">{{ (row.networks || []).join(' ') }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="Cost" align="right">
           <template #default="{ row }">{{ usd(row.cost_usd) }}</template>
         </el-table-column>
       </el-table>
+      <p class="note">
+        Network: the start of a daily-salted hash of the visitor's address, never the address
+        itself. Guests with the same value on the same day came from the same network.
+      </p>
 
       <h4>By day</h4>
       <el-table :data="data.by_day" size="small">
@@ -110,6 +119,9 @@ onMounted(load)
 </script>
 
 <style scoped>
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 .head {
   display: flex;
   align-items: center;
