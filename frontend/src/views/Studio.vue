@@ -39,9 +39,10 @@
                 <el-dropdown-item command="profile">Profile</el-dropdown-item>
                 <el-dropdown-item command="password">Change password</el-dropdown-item>
               </template>
-              <el-dropdown-item v-if="userInfo?.role === 'admin'" command="user"
-                >Users</el-dropdown-item
-              >
+              <template v-if="userInfo?.role === 'admin'">
+                <el-dropdown-item command="user">Users</el-dropdown-item>
+                <el-dropdown-item command="costs">Costs</el-dropdown-item>
+              </template>
               <el-dropdown-item divided command="logout">Log out</el-dropdown-item>
             </el-dropdown-menu>
           </template>

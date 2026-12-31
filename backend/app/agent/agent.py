@@ -200,7 +200,9 @@ def predict(
         case = existing.get((data.airfoil, data.aoa_deg, data.u_inf))
         if case is None:  # reuse a stored prediction rather than duplicate it
             try:
-                case = case_service.create_case(ctx.deps.db, ctx.deps.user, ctx.deps.study.id, data)
+                case = case_service.create_case(
+                    ctx.deps.db, ctx.deps.user, ctx.deps.study.id, data, charge_compute=False
+                )
             except BusinessException as exc:
                 if exc.code != 429:
                     raise

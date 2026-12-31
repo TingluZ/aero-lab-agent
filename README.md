@@ -113,9 +113,8 @@ cd backend && uv run ruff check . && uv run ruff format --check .
 cd frontend && npm run build
 ```
 
-Sign-up is closed by default: set `SIGNUP_OPEN=true` in `backend/.env` for a local setup, or
-create accounts with `uv run python scripts/create_user.py <username> [--admin]`. Hosting the
-demo on Cloud Run, Supabase and Vercel: [docs/deploy.md](docs/deploy.md).
+CI runs the same three on every pull request (`.github/workflows/ci.yml`). Hosting the demo on
+Cloud Run, Supabase and Vercel: [docs/deploy.md](docs/deploy.md).
 
 ## Ask the agent
 
@@ -134,7 +133,10 @@ The model is the `AGENT_MODEL` setting, e.g. `openai:gpt-6-luna` or
 For a public deployment (decision 0023), visitors can **try as guest**: an anonymous account
 that can use the surrogate and the chat within daily limits, sees only its own studies and is
 deleted after 7 days. Accounts created by an admin can also queue OpenFOAM runs, within their
-own limits. An optional Cloudflare Turnstile check guards guest sign-in.
+own limits. An optional Cloudflare Turnstile check guards guest sign-in. Every chat turn,
+prediction and solver run is stored with an estimated cost; admins see the month's spend under
+**Costs**, and the demo pauses for everyone but admins once it reaches the monthly budget
+(decision 0025).
 
 ## Evals
 
@@ -181,20 +183,22 @@ aero-lab-agent/
 │   ├── migrations/            Alembic migrations
 │   ├── scripts/               Fetch model files, create users, validation runs, gate curve
 │   ├── tests/                 pytest suite and small reference models
-│   ├── Dockerfile             API image
+│   ├── Dockerfile             API image (downloads the GNN at build time)
 │   └── Dockerfile.worker      Worker image on OpenFOAM v2606
 ├── frontend/                  Vue 3 + Element Plus + ECharts
 │   └── src/
-│       ├── views/             Studio, sign-in, register, profile, password, users (admin)
+│       ├── views/             Studio, sign-in, register, profile, password, users and costs (admin)
 │       ├── components/studio/ Case tree, parameters, agent panel, lift curve, Cp, field viewer, trust badge
 │       ├── lib/               NACA geometry, field decoding, colour maps, CFD run helpers
 │       └── api/               API clients
 ├── docs/
-│   ├── decisions/             Why each technical choice was made (0001 to 0023)
+│   ├── decisions/             Why each technical choice was made (0001 to 0025)
 │   ├── validation/            Accuracy reports against CFD, with raw rows
+│   ├── deploy.md              Hosting on Cloud Run, Supabase and Vercel
 │   └── dev-log.md             What changed each session
+├── deploy/                    Cloud Run service settings (no secrets)
 ├── docker-compose.yml         PostgreSQL + API + worker
-└── .github/workflows/ci.yml   Lint, tests, eval smoke run, frontend build
+└── .github/workflows/         CI (lint, tests, eval smoke run, frontend build), database keep-alive
 ```
 
 ## Credits

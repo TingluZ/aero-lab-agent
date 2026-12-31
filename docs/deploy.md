@@ -26,15 +26,36 @@ export PROJECT=aero-lab-demo REGION=europe-west1
 gcloud projects create "$PROJECT"
 gcloud config set project "$PROJECT"
 gcloud billing accounts list
-read -r BILLING                                     # paste the ACCOUNT_ID shown above
+```
+
+`read` waits for input on the next line: run it, then paste the `ACCOUNT_ID` from the list
+(like `012345-6789AB-CDEF01`) and press Enter.
+
+```bash
+read -r BILLING
 gcloud billing projects link "$PROJECT" --billing-account="$BILLING"
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
   cloudbuild.googleapis.com secretmanager.googleapis.com storage.googleapis.com
 ```
 
-Budget alert: Google Cloud console > Billing > Budgets & alerts > Create budget, scoped to this
-project, amount $5, alerts at 50, 90 and 100 %. Google only emails; the hard limits are the
-one-instance cap below, the app's daily limits and the OpenAI project's spend limit.
+Budget with a spend cap: Google Cloud console > Billing > Budgets & alerts > Create budget,
+scoped to this project and to the **Cloud Run** service, monthly, amount $5, and turn on the
+spend cap. When the month's spend reaches it, new Cloud Run usage in the project is paused
+until the 1st (or until the cap is lifted on the budget page; recovery takes up to an hour);
+requests already running finish. Caveats from Google's page
+(https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps):
+
+- Spend is counted at list price before free tiers and credits, and reported with a delay of
+  up to a day, so the cap can trigger while the actual bill is still near zero, and some spend
+  past it is possible.
+- One service per cap. It covers the API service; OpenFOAM jobs use the same Cloud Run API but
+  the page doesn't say whether jobs are included, so the app's own run limits stay the guard
+  there. Cloud Build, Artifact Registry and the storage bucket are not capped (cents a month).
+- A budget can't be edited while its cap is enforced, and an alerts-only budget can't be turned
+  into a capped one: create a new budget instead.
+
+The app adds its own limits: `MONTHLY_BUDGET_USD` (estimated spend, below), the daily limits,
+the one-instance cap, and the OpenAI project's hard spend limit.
 
 ## 2. Storage bucket and the service's identity
 
@@ -139,6 +160,16 @@ Supabase's free plan pauses a project after a week without activity.
 `.github/workflows/keepalive.yml` calls `/health` (one database query) every three days. On
 GitHub: the repository > Settings > Secrets and variables > Actions > Variables > New variable
 `DEMO_API_URL` = the value of `$API`. Run it once from the Actions tab to check.
+
+## Costs
+
+Every chat turn, prediction and OpenFOAM run is stored with an estimated cost (decision 0025):
+LLM tokens at `COST_LLM_INPUT_PER_M` / `COST_LLM_OUTPUT_PER_M`, API time at
+`COST_COMPUTE_PER_S` (Cloud Run list price for 2 vCPU and 4 GiB), and `COST_OPENFOAM_RUN_USD`
+per run. Admins see them under Costs (account menu). When the month's estimate reaches
+`MONTHLY_BUDGET_USD` ($8), guests and accounts are paused until the 1st; admins can still use
+the app. Change any of these with
+`gcloud run services update aero-api --region "$REGION" --update-env-vars NAME=VALUE`.
 
 ## Checking
 

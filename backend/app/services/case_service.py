@@ -20,9 +20,12 @@ from app.surrogate import CaseInput, evaluate_trust, get_predictor, parse_naca
 from app.surrogate import fields as field_store
 
 
-def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Case:
+def create_case(
+    db: Session, user: User, study_id: int, data: CaseCreate, *, charge_compute: bool = True
+) -> Case:
     """Predict, then run the trust gate on the prediction. The verdict goes on the case
-    (case.trust), the gate's raw inputs with the result (result.meta["signals"])."""
+    (case.trust), the gate's raw inputs with the result (result.meta["signals"]).
+    charge_compute=False when the agent predicts: its chat turn is charged for the whole time."""
     study = get_owned_study(db, user, study_id)
     usage_service.check_prediction(db, user)
     # One span per surrogate call, from the agent's tool or the Run surrogate button: how long
@@ -80,7 +83,14 @@ def create_case(db: Session, user: User, study_id: int, data: CaseCreate) -> Cas
         db.commit()
         db.refresh(case)
         span.set_attribute("case_id", case.id)
-    usage_service.record(db, user, "prediction", case_id=case.id, predict_s=round(predict_s, 3))
+    usage_service.record(
+        db,
+        user,
+        "prediction",
+        cost_usd=usage_service.compute_cost(predict_s) if charge_compute else 0.0,
+        case_id=case.id,
+        predict_s=round(predict_s, 3),
+    )
     return case
 
 
@@ -146,5 +156,13 @@ def queue_verification(
     db.add(job)
     db.commit()
     db.refresh(job)
-    usage_service.record(db, user, "openfoam", case_id=case.id, job_id=job.id)
+    # an estimate until the solver job reports how long it ran
+    usage_service.record(
+        db,
+        user,
+        "openfoam",
+        cost_usd=settings.COST_OPENFOAM_RUN_USD,
+        case_id=case.id,
+        job_id=job.id,
+    )
     return job

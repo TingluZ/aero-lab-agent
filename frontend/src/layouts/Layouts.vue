@@ -6,7 +6,10 @@
       <nav>
         <router-link to="/manager/profile">Profile</router-link>
         <router-link to="/manager/password">Password</router-link>
-        <router-link v-if="userInfo?.role === 'admin'" to="/manager/user">Users</router-link>
+        <template v-if="userInfo?.role === 'admin'">
+          <router-link to="/manager/user">Users</router-link>
+          <router-link to="/manager/costs">Costs</router-link>
+        </template>
       </nav>
       <button class="btn ghost" @click="signOut">Log out</button>
     </header>

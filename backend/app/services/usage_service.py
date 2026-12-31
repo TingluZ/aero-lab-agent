@@ -76,18 +76,58 @@ def count(db: Session, kind: str, since: datetime, **where) -> int:
 
 
 def record(
-    db: Session, user: User | None, kind: str, ip_hash: str | None = None, **meta
+    db: Session,
+    user: User | None,
+    kind: str,
+    ip_hash: str | None = None,
+    cost_usd: float | None = None,
+    **meta,
 ) -> UsageEvent:
     event = UsageEvent(
         user_id=user.id if user else None,
         role=user.role if user else "guest",
         kind=kind,
         ip_hash=ip_hash,
+        cost_usd=cost_usd,
         meta=meta,
     )
     db.add(event)
     db.commit()
     return event
+
+
+# --- cost ---------------------------------------------------------------------------------
+
+
+def llm_cost(input_tokens: int | None, output_tokens: int | None) -> float:
+    return (
+        (input_tokens or 0) * settings.COST_LLM_INPUT_PER_M
+        + (output_tokens or 0) * settings.COST_LLM_OUTPUT_PER_M
+    ) / 1e6
+
+
+def compute_cost(seconds: float) -> float:
+    return seconds * settings.COST_COMPUTE_PER_S
+
+
+def month_cost(db: Session) -> float:
+    q = select(func.coalesce(func.sum(UsageEvent.cost_usd), 0.0)).where(
+        UsageEvent.create_time >= _month_start()
+    )
+    return float(db.scalar(q) or 0.0)
+
+
+def check_budget(db: Session, user: User) -> None:
+    """Raise once this month's estimated spend reaches MONTHLY_BUDGET_USD. Admins keep working
+    (their use still counts), so the owner can look into it."""
+    if user.role == "admin":
+        return
+    if month_cost(db) >= settings.MONTHLY_BUDGET_USD:
+        raise BusinessException(
+            message="The demo has used its budget for this month. It reopens on the 1st. "
+            + _contact(),
+            code=503,
+        )
 
 
 def _limit(message: str) -> BusinessException:
@@ -103,6 +143,7 @@ def _contact() -> str:
 
 def check_chat(db: Session, user: User, ip_hash: str | None) -> None:
     """Raise if this user may not send another chat message today."""
+    check_budget(db, user)
     if user.role == "admin":
         return
     today = _day_start()
@@ -126,6 +167,7 @@ def check_chat(db: Session, user: User, ip_hash: str | None) -> None:
 
 def check_prediction(db: Session, user: User) -> None:
     """Raise if this user may not run another new surrogate prediction today (guests only)."""
+    check_budget(db, user)
     if user.role != "guest":
         return
     if count(db, "prediction", _day_start(), user_id=user.id) >= (
@@ -143,6 +185,8 @@ def openfoam_refusal(db: Session, user: User) -> str | None:
         return "OpenFOAM runs aren't available on this deployment yet."
     if user.role == "guest":
         return f"OpenFOAM runs need an account. {_contact()}"
+    if user.role != "admin" and month_cost(db) >= settings.MONTHLY_BUDGET_USD:
+        return "The demo has used its budget for this month."
     if count(db, "openfoam", _month_start()) >= settings.OPENFOAM_PER_MONTH:
         return "The demo has used this month's OpenFOAM runs."
     if user.role == "admin":
