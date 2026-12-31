@@ -73,6 +73,16 @@ class Settings(BaseSettings):
     FORWARDED_HOPS: int = 0
     LOGIN_FAILURES_PER_15_MIN: int = 5  # per address and account name
 
+    # --- cost tracking (decision 0025) ---------------------------------------------------------
+    # Estimates at list price, before free tiers, so they overstate a small bill on purpose.
+    MONTHLY_BUDGET_USD: float = 8.0  # past this, guests and accounts are paused until the 1st
+    COST_LLM_INPUT_PER_M: float = 0.10  # AGENT_MODEL's price per million input tokens
+    COST_LLM_OUTPUT_PER_M: float = 0.50  # and per million output tokens
+    # One API instance-second: Cloud Run request billing, 2 vCPU x $0.000024 + 4 GiB x $0.0000025
+    COST_COMPUTE_PER_S: float = 0.000058
+    # One OpenFOAM run before its real duration is known (4 vCPU, 8 GiB, ~10 minutes as a job)
+    COST_OPENFOAM_RUN_USD: float = 0.05
+
     @field_validator("DATABASE_URL")
     @classmethod
     def _psycopg_driver(cls, url: str) -> str:

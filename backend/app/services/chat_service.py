@@ -51,7 +51,7 @@ def chat(
 
     db.add(Message(study_id=study.id, role="user", content=text))
     db.commit()
-    usage_service.record(db, user, "chat", ip_hash, study_id=study.id)
+    event = usage_service.record(db, user, "chat", ip_hash, study_id=study.id)
 
     deps = AgentDeps(db=db, user=user, study=study)
     for past in study.messages:
@@ -104,6 +104,18 @@ def chat(
             },
         )
     db.add(reply)
+    # the turn's estimated cost: the model's tokens plus the API's time on it (which includes any
+    # predictions the agent ran, so those aren't charged again)
+    latency = reply.meta.get("latency_s", 0.0)
+    event.cost_usd = usage_service.llm_cost(
+        reply.meta.get("input_tokens"), reply.meta.get("output_tokens")
+    ) + usage_service.compute_cost(latency)
+    event.meta = {
+        **event.meta,
+        "input_tokens": reply.meta.get("input_tokens"),
+        "output_tokens": reply.meta.get("output_tokens"),
+        "latency_s": round(latency, 2),
+    }
     db.commit()
     db.refresh(reply)
     return reply

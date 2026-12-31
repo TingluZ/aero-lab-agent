@@ -155,7 +155,7 @@ const rules = {
   username: [{ required: true, message: 'Please input user name', trigger: 'blur' }],
   password: [
     { required: true, message: 'Please input password', trigger: 'blur' },
-    { min: 3, max: 10, message: 'Password need to be 3-10 characters long.', trigger: 'blur' }
+    { min: 8, max: 128, message: 'Passwords are 8 to 128 characters.', trigger: 'blur' }
   ],
   name: [{ required: true, message: 'Please input name', trigger: 'blur' }],
   email: [{ type: 'email', message: 'Wrong email format', trigger: 'blur' }],

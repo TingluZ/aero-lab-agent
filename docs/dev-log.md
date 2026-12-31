@@ -2,6 +2,25 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-31 · Cost tracking, monthly budget switch, admin Costs page
+
+**Built** (decision 0025)
+- Every `usage_events` row gets `cost_usd`: chat turns from tokens plus duration, panel
+  predictions from their duration (agent predictions are covered by their turn), OpenFOAM runs
+  at a fixed estimate. Rates are settings (`COST_*`).
+- `MONTHLY_BUDGET_USD` (8): past it, chat, predictions and OpenFOAM are refused for guests and
+  accounts until the 1st; admins are exempt.
+- `GET /api/admin/costs?month=YYYY-MM` and the admin Costs page (tiles, by kind, by account with
+  guests pooled, by day).
+- Users page: passwords 8 to 128 characters, matching the API (it asked for 3 to 10).
+- `docs/deploy.md`: Google's Cloud Run spend cap and its caveats, a clearer billing-account step,
+  a Costs section. README tree lists the deploy files.
+
+**Checked**: 210 tests pass (4 new in `tests/test_costs.py`), ruff, `npm run build`; the Costs
+page in a browser with seeded rows.
+
+**Next**: OpenFOAM as a Cloud Run job (planned, not built); open the guest demo.
+
 ## 2026-12-31 · Cloud deployment: Cloud Run, Supabase, Vercel
 
 **Built** (decision 0024, guide `docs/deploy.md`)
@@ -22,6 +41,7 @@ Not run: the Docker build (the image registries are blocked from the cloud conta
 deploy itself.
 
 **Next**: deploy following the guide; then cost tracking, guests on, the OpenFOAM job.
+
 ## 2026-12-31 · README: clearer overview and a project structure section
 
 **Changed**: `README.md` only. The status paragraph became a short feature list; new sections
