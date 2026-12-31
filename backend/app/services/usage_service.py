@@ -139,6 +139,8 @@ def check_prediction(db: Session, user: User) -> None:
 
 def openfoam_refusal(db: Session, user: User) -> str | None:
     """Why this user may not start an OpenFOAM run now, or None if they may."""
+    if not settings.OPENFOAM_ENABLED:
+        return "OpenFOAM runs aren't available on this deployment yet."
     if user.role == "guest":
         return f"OpenFOAM runs need an account. {_contact()}"
     if count(db, "openfoam", _month_start()) >= settings.OPENFOAM_PER_MONTH:
@@ -160,7 +162,7 @@ def openfoam_refusal(db: Session, user: User) -> str | None:
 
 def check_openfoam(db: Session, user: User) -> None:
     if reason := openfoam_refusal(db, user):
-        code = 403 if user.role == "guest" else 429
+        code = 403 if user.role == "guest" or not settings.OPENFOAM_ENABLED else 429
         raise BusinessException(message=reason, code=code)
 
 
@@ -180,7 +182,10 @@ def summary(db: Session, user: User) -> dict:
     }.get(user.role)
     return {
         "role": user.role,
-        "can_run_openfoam": user.role != "guest",
+        "can_run_openfoam": settings.OPENFOAM_ENABLED and user.role != "guest",
+        "openfoam_note": openfoam_refusal(db, user)
+        if not settings.OPENFOAM_ENABLED or user.role == "guest"
+        else None,
         "chat_used_today": count(db, "chat", today, user_id=user.id),
         "chat_limit_per_day": chat_limit,  # None = no limit (admin)
         "openfoam_used_today": count(db, "openfoam", today, user_id=user.id),

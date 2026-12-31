@@ -1,0 +1,14 @@
+# Files gcloud leaves out when it uploads backend/ for a Cloud Build (docs/deploy.md); same as .dockerignore.
+.gcloudignore
+.dockerignore
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+uploads
+*.db
+.env
+.logfire
+artifacts
+fields
+cfd-runs

@@ -12,8 +12,11 @@ def utcnow() -> datetime:
 
 def make_engine(url: str):
     # SQLite needs this flag because FastAPI may use the session from another thread
-    args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, connect_args=args)
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False})
+    # pre_ping: a hosted database or its pooler may drop idle connections (Cloud Run instances
+    # sit idle between visits); small pool: Supabase's free session pooler allows few clients
+    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
 
 
 engine = make_engine(settings.DATABASE_URL)

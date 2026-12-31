@@ -113,7 +113,9 @@ cd backend && uv run ruff check . && uv run ruff format --check .
 cd frontend && npm run build
 ```
 
-CI runs the same three on every pull request (`.github/workflows/ci.yml`).
+Sign-up is closed by default: set `SIGNUP_OPEN=true` in `backend/.env` for a local setup, or
+create accounts with `uv run python scripts/create_user.py <username> [--admin]`. Hosting the
+demo on Cloud Run, Supabase and Vercel: [docs/deploy.md](docs/deploy.md).
 
 ## Ask the agent
 

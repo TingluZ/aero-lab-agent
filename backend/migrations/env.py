@@ -20,7 +20,8 @@ import app.models  # noqa: E402,F401  (registers every table on Base.metadata)
 from app.config import settings  # noqa: E402
 from app.database import Base  # noqa: E402
 
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# "%" escaped: the option goes through configparser, and URL-encoded passwords contain "%"
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,

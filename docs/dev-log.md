@@ -2,6 +2,26 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-31 · Cloud deployment: Cloud Run, Supabase, Vercel
+
+**Built** (decision 0024, guide `docs/deploy.md`)
+- `backend/Dockerfile` downloads the GNN from Hugging Face at build time (`FETCH_GNN=0` in
+  Compose, which mounts it) and serves on `$PORT`; `backend/.gcloudignore` for source deploys.
+- `deploy/cloudrun.env.yaml`: the service's plain settings (guests and OpenFOAM off, fields and
+  uploads under the bucket mounted at `/data`, `FORWARDED_HOPS=1`).
+- `DATABASE_URL` accepts the plain `postgresql://` string hosts show; PostgreSQL engines use
+  `pool_pre_ping` and a small pool; Alembic escapes `%` in the URL.
+- `OPENFOAM_ENABLED` setting: off means nobody can queue a run, and the UI says why.
+- `/health` runs one query; `.github/workflows/keepalive.yml` pings it every three days.
+- `frontend/vercel.json` (page paths go to the app); avatars load from the API's host.
+- `scripts/create_user.py` runs with only `DATABASE_URL` set.
+
+**Checked**: 206 tests pass, ruff, `npm run build`; the container command run locally with
+`PORT=8080` (migrations, `/health` with the database ok), and the account script against it.
+Not run: the Docker build (the image registries are blocked from the cloud container), the
+deploy itself.
+
+**Next**: deploy following the guide; then cost tracking, guests on, the OpenFOAM job.
 ## 2026-12-31 · README: clearer overview and a project structure section
 
 **Changed**: `README.md` only. The status paragraph became a short feature list; new sections

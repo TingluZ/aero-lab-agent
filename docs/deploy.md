@@ -1,0 +1,157 @@
+# Deploying the demo: Cloud Run, Supabase and Vercel
+
+The hosted setup (decision 0024): the API runs on Google Cloud Run (2 CPUs, 4 GB, one instance at
+most, asleep when nobody uses it), the database on Supabase's free PostgreSQL, the frontend on
+Vercel, and predicted fields and uploads in a Cloud Storage bucket mounted into the API at
+`/data`. OpenFOAM is off in this first deployment (`OPENFOAM_ENABLED=false`), and so are guests
+(`GUEST_ENABLED=false`) until cost tracking exists.
+
+Commands run in a terminal on a computer with the Google Cloud CLI. The region is Europe;
+change `REGION` and pick the matching Supabase region to host elsewhere. Passwords, keys and the
+database string go only into Secret Manager, entered at hidden prompts.
+
+## 0. Tools
+
+```bash
+brew install --cask google-cloud-sdk     # or https://cloud.google.com/sdk/docs/install
+gcloud auth login
+```
+
+## 1. Google Cloud project
+
+Project ids are global, so `aero-lab-demo` may be taken: add a suffix if `create` refuses it.
+
+```bash
+export PROJECT=aero-lab-demo REGION=europe-west1
+gcloud projects create "$PROJECT"
+gcloud config set project "$PROJECT"
+gcloud billing accounts list
+read -r BILLING                                     # paste the ACCOUNT_ID shown above
+gcloud billing projects link "$PROJECT" --billing-account="$BILLING"
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+  cloudbuild.googleapis.com secretmanager.googleapis.com storage.googleapis.com
+```
+
+Budget alert: Google Cloud console > Billing > Budgets & alerts > Create budget, scoped to this
+project, amount $5, alerts at 50, 90 and 100 %. Google only emails; the hard limits are the
+one-instance cap below, the app's daily limits and the OpenAI project's spend limit.
+
+## 2. Storage bucket and the service's identity
+
+```bash
+export BUCKET="$PROJECT-data" SA="aero-api@$PROJECT.iam.gserviceaccount.com"
+gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access
+gcloud iam service-accounts create aero-api --display-name="aero-lab-agent API"
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member="serviceAccount:$SA" --role=roles/storage.objectUser
+```
+
+## 3. Supabase database
+
+1. supabase.com > New project. Region: **West EU (Ireland)** (next to `europe-west1`). Let it
+   generate the database password and keep it in a password manager.
+2. When the project is up: **Connect** > **Session pooler** > copy the URI. Cloud Run can't reach
+   the direct connection (IPv6 only); the session pooler works over IPv4. Put the password into
+   the URI where it says so; if the password has characters like `@` `:` `/` `%`, URL-encode
+   them. The app accepts the URI as Supabase shows it (`postgresql://...`).
+
+## 4. Secrets
+
+Each `read -rs` waits for a hidden paste, then Enter.
+
+```bash
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create aero-jwt-secret --data-file=-
+read -rs V && printf '%s' "$V" | gcloud secrets create aero-database-url --data-file=-; unset V
+read -rs V && printf '%s' "$V" | gcloud secrets create aero-openai-key --data-file=-; unset V
+for s in aero-jwt-secret aero-database-url aero-openai-key; do
+  gcloud secrets add-iam-policy-binding "$s" \
+    --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+done
+```
+
+The OpenAI key should belong to an OpenAI project used only by this demo, with a hard monthly
+spend limit (platform.openai.com > the project > Limits).
+
+## 5. Deploy the API
+
+Cloud Build builds `backend/Dockerfile` (which downloads the GNN from Hugging Face), and Cloud
+Run starts it; the container applies database migrations on start. Answer `Y` when asked to
+create the Artifact Registry repository.
+
+```bash
+cd backend
+gcloud run deploy aero-api --source . --region "$REGION" \
+  --service-account "$SA" --allow-unauthenticated \
+  --cpu 2 --memory 4Gi --concurrency 8 --max-instances 1 --timeout 300 --cpu-boost \
+  --execution-environment gen2 \
+  --env-vars-file ../deploy/cloudrun.env.yaml \
+  --set-secrets DATABASE_URL=aero-database-url:latest,JWT_SECRET_KEY=aero-jwt-secret:latest,OPENAI_API_KEY=aero-openai-key:latest \
+  --add-volume name=data,type=cloud-storage,bucket="$BUCKET" \
+  --add-volume-mount volume=data,mount-path=/data
+export API=$(gcloud run services describe aero-api --region "$REGION" --format 'value(status.url)')
+curl "$API/health"        # {"status":"ok","predictor":"gnn","database":"ok"}
+```
+
+If the build stops with a permission error on a new project, give Cloud Build's account the
+builder role and deploy again:
+
+```bash
+NUMBER=$(gcloud projects describe "$PROJECT" --format 'value(projectNumber)')
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:$NUMBER-compute@developer.gserviceaccount.com" --role=roles/run.builder
+```
+
+The same `deploy` command ships every later version.
+
+## 6. The admin account
+
+Sign-up is closed, so the first account is made from a clone of the repo, against the hosted
+database (migrations have run by now). The script asks for the password; the database string is
+pasted at a hidden prompt.
+
+```bash
+cd backend
+read -r ADMIN                                       # the admin's account name
+read -rs DATABASE_URL && export DATABASE_URL
+uv run python scripts/create_user.py "$ADMIN" --admin
+unset DATABASE_URL
+```
+
+Further accounts: sign in as admin > account menu > Users > Add.
+
+## 7. Frontend on Vercel
+
+1. vercel.com > Add New > Project > import the `aero-lab-agent` repository.
+2. Root Directory: `frontend`. Framework preset: Vite (build `npm run build`, output `dist`).
+3. Environment variable `VITE_API_BASE_URL` = the value of `$API` (no trailing slash). Deploy.
+4. Allow the Vercel address to call the API (use the production domain Vercel shows):
+
+```bash
+read -r FRONTEND        # the production address Vercel shows, e.g. https://aero-lab-agent.vercel.app
+gcloud run services update aero-api --region "$REGION" --update-env-vars CORS_ORIGINS="$FRONTEND"
+```
+
+`frontend/vercel.json` sends every page path to the app, so reloading `/studio` works.
+
+## 8. Keep the database awake
+
+Supabase's free plan pauses a project after a week without activity.
+`.github/workflows/keepalive.yml` calls `/health` (one database query) every three days. On
+GitHub: the repository > Settings > Secrets and variables > Actions > Variables > New variable
+`DEMO_API_URL` = the value of `$API`. Run it once from the Actions tab to check.
+
+## Checking
+
+- Sign in on the Vercel address as admin; ask the agent for a prediction. The first new airfoil
+  after the instance wakes takes about 25 s (start-up plus the panel method); later ones about
+  15 s, a new angle on the same airfoil about 2 s.
+- Logs: `gcloud run services logs read aero-api --region "$REGION" --limit 50`.
+- `FORWARDED_HOPS=1` takes the last `X-Forwarded-For` entry as the visitor's address; confirm on
+  the first deployment that two different networks give two different `ip_hash` values in
+  `usage_events` before guests are let in.
+
+## Later
+
+- Guests: set `GUEST_ENABLED=true`, `TURNSTILE_SITE_KEY` (env) and a `TURNSTILE_SECRET_KEY`
+  secret, and `LIMIT_CONTACT` to how visitors reach the owner.
+- OpenFOAM as a Cloud Run job, then `OPENFOAM_ENABLED=true`.

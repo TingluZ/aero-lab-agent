@@ -4,15 +4,23 @@
     uv run python scripts/create_user.py <username> --admin      # asks for the password
 
 With sign-up closed (SIGNUP_OPEN=false, the default), accounts come from here or from an
-admin's Users page. Uses DATABASE_URL like the app.
+admin's Users page. Uses DATABASE_URL like the app. For the hosted database, paste its
+connection string at a hidden prompt so it stays out of the shell history:
+
+    read -rs DATABASE_URL && export DATABASE_URL
+    uv run python scripts/create_user.py <username> --admin
 """
 
 import argparse
 import getpass
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# The app's settings require a JWT key, which creating an account doesn't use: let the script
+# run with only DATABASE_URL set, e.g. against the hosted database from a laptop.
+os.environ.setdefault("JWT_SECRET_KEY", "create-user-script-does-not-sign-tokens")
 
 from app.database import SessionLocal  # noqa: E402
 from app.schemas.user import UserCreateRequest  # noqa: E402
