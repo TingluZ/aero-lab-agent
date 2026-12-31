@@ -113,8 +113,22 @@ cd backend && uv run ruff check . && uv run ruff format --check .
 cd frontend && npm run build
 ```
 
-CI runs the same three on every pull request (`.github/workflows/ci.yml`). Hosting the demo on
-Cloud Run, Supabase and Vercel: [docs/deploy.md](docs/deploy.md).
+CI runs the same three on every pull request (`.github/workflows/ci.yml`).
+
+### Deploy
+
+The hosted demo runs on Cloud Run, Supabase and Vercel; first-time setup is in
+[docs/deploy.md](docs/deploy.md). To ship a merged change to the API (Vercel rebuilds the
+frontend on every push to `main` by itself):
+
+```bash
+cd backend
+gcloud run deploy aero-api --source . --region europe-west1
+```
+
+This keeps the service's settings, secrets and storage mount. Don't re-run the first-time deploy
+command from the guide on the live service: its `--env-vars-file` replaces every setting and
+drops the Vercel address from `CORS_ORIGINS`.
 
 ## Ask the agent
 
