@@ -86,7 +86,12 @@ def test_drain_mode_leaves_a_live_run_of_another_execution_alone(db):
 
 # --- unsettled runs on the bucket -------------------------------------------------------------
 def test_continue_works_from_an_archive_in_a_fresh_worker(
-    client, auth, db, fake_openfoam, tmp_path, monkeypatch  # noqa: F811
+    client,
+    auth,
+    db,
+    fake_openfoam,  # noqa: F811 (the fixture imported above)
+    tmp_path,
+    monkeypatch,
 ):
     monkeypatch.setenv("CLIMB", "1100")
     keep = fake_openfoam.keep_dir = tmp_path / "kept"
