@@ -22,6 +22,16 @@ Not run: the Docker build (the image registries are blocked from the cloud conta
 deploy itself.
 
 **Next**: deploy following the guide; then cost tracking, guests on, the OpenFOAM job.
+## 2026-12-31 · README: clearer overview and a project structure section
+
+**Changed**: `README.md` only. The status paragraph became a short feature list; new sections
+for the request flow, the CFD check, the validation reports, tests and checks, public demo
+access, and an annotated project tree in place of the layout table. The run steps now say to
+set `PREDICTOR=gnn` (the example `.env` starts with the thin-airfoil baseline) and to create the
+first account with `scripts/create_user.py`, since sign-up is closed by default.
+
+**Checked**: every path in the tree and every linked report exists; commands match `CLAUDE.md`
+and `.github/workflows/ci.yml`.
 
 ## 2026-12-30 · Public demo, step 1: guests, closed sign-up, daily limits
 
