@@ -15,6 +15,10 @@
         />
       </div>
     </template>
+    <p v-if="error" class="error">
+      Couldn't load the cost report: {{ error }}. If the API was deployed before this page existed,
+      deploy it again (docs/deploy.md, Updating).
+    </p>
     <div v-if="data" v-loading="loading">
       <div class="tiles">
         <div class="tile">
@@ -81,15 +85,22 @@ import { getCostsApi } from '@/api/admin'
 const month = ref(null)
 const data = ref(null)
 const loading = ref(false)
+const error = ref('')
 
 const usd = (v) => (v == null ? '–' : v < 0.01 && v > 0 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`)
 const pct = (v) => (v == null ? '–' : `${(v * 100).toFixed(1)} %`)
 
 async function load() {
   loading.value = true
+  error.value = ''
   try {
     const res = await getCostsApi(month.value)
     if (res.code === 200) data.value = res.data
+    else error.value = res.message || `error ${res.code}`
+  } catch (err) {
+    const status = err?.response?.status
+    error.value =
+      status === 404 ? 'the API has no /api/admin/costs (404)' : err?.message || 'no answer'
   } finally {
     loading.value = false
   }
@@ -132,6 +143,10 @@ onMounted(load)
 }
 h4 {
   margin: 18px 0 6px;
+}
+.error {
+  color: var(--warn, #e0a030);
+  font-size: 13px;
 }
 .note {
   margin-top: 14px;

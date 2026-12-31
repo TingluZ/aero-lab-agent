@@ -14,7 +14,8 @@ from app.config import settings
 from app.models.case import Case, Job, Result
 from app.models.user import User
 from app.schemas.case import MAX_ITERATIONS, CaseCreate, VerifyIn
-from app.services import usage_service
+from app.services import solver_launcher, usage_service
+from app.services.job_service import finish_job
 from app.services.study_service import get_owned_study
 from app.surrogate import CaseInput, evaluate_trust, get_predictor, parse_naca
 from app.surrogate import fields as field_store
@@ -156,6 +157,13 @@ def queue_verification(
     db.add(job)
     db.commit()
     db.refresh(job)
+    try:
+        solver_launcher.launch()  # the cloud worker job; nothing to do where a worker polls
+    except solver_launcher.LaunchError as exc:
+        # fail the run where the user sees it rather than leave it queued for nobody; a
+        # continued run's state stays on the failed job, so Continue can be tried again
+        finish_job(db, job, error=str(exc))
+        return job
     # an estimate until the solver job reports how long it ran
     usage_service.record(
         db,

@@ -1,0 +1,7 @@
+# Builds the solver worker image (backend/Dockerfile.worker) in Cloud Build. Run from backend/:
+#   gcloud builds submit --config ../deploy/cloudbuild.worker.yaml --substitutions _IMAGE="$IMAGE"
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "Dockerfile.worker", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+timeout: 1800s

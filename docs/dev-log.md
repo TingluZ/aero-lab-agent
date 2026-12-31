@@ -2,6 +2,31 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-31 · OpenFOAM runs as a Cloud Run job
+
+**Built** (decision 0026)
+- `app/services/solver_launcher.py`: queueing a run starts one execution of the worker job
+  (`OPENFOAM_JOB`) through the Cloud Run Admin API; if it can't start, the run fails at once.
+- Worker drain mode (`WORKER_DRAIN`): runs the queue, then exits. Stale running jobs are only
+  those whose row has been quiet for `WORKER_STALE_MINUTES`, since executions can overlap.
+- Unsettled runs are archived to `OPENFOAM_ARCHIVE_DIR` (the bucket) and unpacked on Continue;
+  pruning handles archives too.
+- Each run's cost estimate is replaced by its duration at `COST_OPENFOAM_PER_S`.
+- `deploy/openfoam-job.env.yaml`, `deploy/cloudbuild.worker.yaml`, `docs/deploy.md` step 9.
+
+**Checked**: 219 tests pass (9 new in `tests/test_cloud_worker.py`), ruff. Not checked: the
+worker image build, Open MPI on Cloud Run and the IAM steps (no Docker registry access here).
+
+## 2026-12-31 · Deploy guide: updating a live service; Costs page error state
+
+**Changed**: `docs/deploy.md` has an Updating section: later versions ship with
+`gcloud run deploy aero-api --source . --region "$REGION"`, which keeps settings, secrets and
+the bucket mount. Re-running the first deploy command would replace every environment variable
+(`--env-vars-file`) and drop `CORS_ORIGINS`. The Costs page says why it is empty when its
+request fails (a 404 there means the API predates the page).
+
+**Checked**: `npm run build`.
+
 ## 2026-12-31 · Cost tracking, monthly budget switch, admin Costs page
 
 **Built** (decision 0025)
