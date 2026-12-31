@@ -8,21 +8,32 @@ A solver result is stored next to the surrogate's (source "openfoam"), so the ca
 result, which every report reads, becomes the solver's. It also scores the surrogate: the
 errors go in the result's meta and a summary on case.trust["solver"], which is what the gate's
 calibration (scripts/gate_curve.py) and the UI read.
+
+Locally the worker polls for ever (docker compose). In the cloud it runs as a Cloud Run job in
+drain mode (WORKER_DRAIN): the API starts one execution per queued run, and each execution
+works through the queue and exits when it is empty, so nothing is billed while idle
+(decision 0026).
 """
 
 import logging
 import shutil
+import tarfile
 import time
 from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
 from typing import Protocol
 
 import logfire
+from sqlalchemy import select
 
 from app.config import settings
 from app.database import SessionLocal
 from app.models.case import Case, Job, Result
+from app.models.usage import UsageEvent
 from app.observability import setup_tracing
 from app.services.job_service import (
+    ARCHIVE_SUFFIX,
     claim_next_job,
     finish_job,
     prune_saved_states,
@@ -63,7 +74,7 @@ class NotConfiguredSolver:
 class OpenFoamSolver:
     name = "openfoam"
 
-    def __init__(self, runner=None, fields_dir=None):
+    def __init__(self, runner=None, fields_dir=None, archive_dir=None):
         from app.cfd.mesh import LEVELS
         from app.cfd.openfoam import OpenFoamRunner
 
@@ -77,6 +88,7 @@ class OpenFoamSolver:
             keep_dir=settings.OPENFOAM_WORK_DIR / "kept",
         )
         self.fields_dir = fields_dir or settings.FIELDS_DIR
+        self.archive_dir = archive_dir or settings.OPENFOAM_ARCHIVE_DIR
 
     def solve(self, job: Job, progress: Callable[[dict], None] | None = None) -> Result:
         case = job.case
@@ -87,9 +99,14 @@ class OpenFoamSolver:
             "progress": progress,
         }
         if job.saved_state:
+            self._restore(job.saved_state)
             run = self.runner.resume(job.saved_state, foil, case.u_inf, **options)
         else:
             run = self.runner.run(foil, case.aoa_deg, case.u_inf, **options)
+        if run.state:
+            self._archive(run.state)
+        elif job.saved_state:
+            self._drop_archive(job.saved_state)
         if not run.converged:
             raise NotSettled(
                 f"simpleFoam did not settle in {run.meta['iterations']} iterations "
@@ -99,6 +116,43 @@ class OpenFoamSolver:
         return Result(
             source="openfoam", cl=run.cl, cd=run.cd, fields_path=run.fields_path, meta=run.meta
         )
+
+    # --- archived run states (OPENFOAM_ARCHIVE_DIR) -------------------------------------------
+    # The runner keeps an unsettled run as a directory in its keep_dir. Where that directory
+    # dies with the worker (a Cloud Run job's in-memory disk), a .tar.gz of it goes to the
+    # archive (the mounted bucket), and a later Continue unpacks it again. One archive file is
+    # a single sequential write, which suits a bucket mount far better than a case directory.
+
+    def _archive_path(self, state: str) -> Path:
+        return Path(self.archive_dir) / f"{state}{ARCHIVE_SUFFIX}"
+
+    def _archive(self, state: str) -> None:
+        if not self.archive_dir:
+            return
+        source = Path(self.runner.keep_dir) / state
+        target = self._archive_path(state)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".partial")
+        with tarfile.open(partial, "w:gz") as tar:
+            tar.add(source, arcname=state)
+        partial.replace(target)
+        shutil.rmtree(source, ignore_errors=True)
+
+    def _restore(self, state: str) -> None:
+        if not self.archive_dir or (Path(self.runner.keep_dir) / state).exists():
+            return
+        archive = self._archive_path(state)
+        if not archive.exists():
+            return  # the runner reports the missing state
+        keep_dir = Path(self.runner.keep_dir)
+        keep_dir.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(keep_dir, filter="data")
+
+    def _drop_archive(self, state: str) -> None:
+        if self.archive_dir:
+            self._archive_path(state).unlink(missing_ok=True)
+        shutil.rmtree(Path(self.runner.keep_dir) / state, ignore_errors=True)
 
 
 def get_solver(name: str) -> Solver:
@@ -135,6 +189,26 @@ def score_surrogate(case: Case, solved: Result) -> dict:
         # the gate was right when it trusted a good answer or doubted a bad one
         "gate_right": (verdict == "trusted") != bad if verdict else None,
     }
+
+
+def charge_run(db, job: Job, seconds: float) -> None:
+    """Replace the run's cost estimate (recorded when it was queued) with its duration at
+    COST_OPENFOAM_PER_S, where the worker is billed by the second. A continued run is a new
+    job with its own usage row, so each row covers one stretch of solver time."""
+    rate = settings.COST_OPENFOAM_PER_S
+    if rate is None:
+        return
+    rows = db.execute(
+        select(UsageEvent)
+        .where(UsageEvent.kind == "openfoam", UsageEvent.create_time >= job.create_time)
+        .order_by(UsageEvent.id)
+    ).scalars()
+    event = next((e for e in rows if (e.meta or {}).get("job_id") == job.id), None)
+    if event is None:
+        return
+    event.cost_usd = round(seconds * rate, 6)
+    event.meta = {**event.meta, "solver_s": round(seconds, 1), "estimate": False}
+    db.commit()
 
 
 def run_once(db, solver: Solver) -> bool:
@@ -207,26 +281,42 @@ def run_once(db, solver: Solver) -> bool:
             finish_job(db, job, error=str(exc))
             span.set_attributes({"outcome": "failed", "error": str(exc)[:500]})
             span.set_level("warn")
+    try:
+        charge_run(db, job, time.perf_counter() - started)
+    except Exception as exc:  # the cost record must not stop the worker either
+        db.rollback()
+        log.warning("job %s: cost not recorded: %s", job.id, exc)
     return True
 
 
-def main(poll_seconds: float = 2.0) -> None:
+def main(poll_seconds: float = 2.0, drain: bool | None = None) -> None:
+    """Poll the queue for ever, or with `drain` (WORKER_DRAIN, a Cloud Run job) run what is
+    queued and exit when the queue is empty."""
+    drain = settings.WORKER_DRAIN if drain is None else drain
     logging.basicConfig(level=logging.INFO)
     setup_tracing("aero-lab-worker")
     solver = get_solver(settings.SOLVER)
-    log.info("worker started, solver=%s", solver.name)
+    log.info("worker started, solver=%s, drain=%s", solver.name, drain)
+    # In drain mode another execution may be running a job right now: only rows that have gone
+    # quiet are stale. A lone polling worker owns every running job.
+    idle_for = timedelta(minutes=settings.WORKER_STALE_MINUTES) if drain else None
     with SessionLocal() as db:
-        for job in requeue_stale_jobs(db):
+        for job in requeue_stale_jobs(db, idle_for=idle_for):
             log.warning("job %s was left running by a stopped worker: queued again", job.id)
-    # what a stopped worker left half-run; those jobs start over
-    shutil.rmtree(settings.OPENFOAM_WORK_DIR / "runs", ignore_errors=True)
-    kept, limit = settings.OPENFOAM_WORK_DIR / "kept", settings.OPENFOAM_KEEP_UNSETTLED
+    if not drain:
+        # what a stopped worker left half-run; those jobs start over
+        shutil.rmtree(settings.OPENFOAM_WORK_DIR / "runs", ignore_errors=True)
+    kept = settings.OPENFOAM_ARCHIVE_DIR or settings.OPENFOAM_WORK_DIR / "kept"
+    limit = settings.OPENFOAM_KEEP_UNSETTLED
     with SessionLocal() as db:
         prune_saved_states(db, kept, limit)
     while True:
         with SessionLocal() as db:
             if run_once(db, solver):
                 prune_saved_states(db, kept, limit)
+            elif drain:
+                log.info("queue empty: worker exits")
+                return
             else:
                 time.sleep(poll_seconds)
 

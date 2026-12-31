@@ -5,12 +5,15 @@ same job. SQLite (tests) has no row locks and ignores it; tests run one worker.
 """
 
 import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.case import Job
+
+ARCHIVE_SUFFIX = ".tar.gz"  # an archived run state: <state>.tar.gz
 
 
 def claim_next_job(db: Session) -> Job | None:
@@ -31,11 +34,20 @@ def claim_next_job(db: Session) -> Job | None:
     return job
 
 
-def requeue_stale_jobs(db: Session, max_attempts: int = 3) -> list[Job]:
+def requeue_stale_jobs(
+    db: Session, max_attempts: int = 3, *, idle_for: timedelta | None = None
+) -> list[Job]:
     """Jobs still marked running when a worker starts were cut off (container stopped, Mac
-    asleep): queue them again, or fail them after max_attempts. Assumes one worker, as in
-    docker compose; with several, a live worker's job would look stale too."""
-    stale = list(db.execute(select(Job).where(Job.status == "running")).scalars())
+    asleep): queue them again, or fail them after max_attempts.
+
+    Without `idle_for`, every running job counts: right for one worker (docker compose). Where
+    several workers can run at once (one Cloud Run job execution per queued run), only jobs
+    whose row hasn't changed for `idle_for` count, since a live run writes its progress every
+    few seconds."""
+    stmt = select(Job).where(Job.status == "running")
+    if idle_for is not None:
+        stmt = stmt.where(Job.update_time < datetime.now(UTC) - idle_for)
+    stale = list(db.execute(stmt).scalars())
     for job in stale:
         if job.attempts >= max_attempts:
             job.status = "failed"
@@ -52,7 +64,8 @@ def requeue_stale_jobs(db: Session, max_attempts: int = 3) -> list[Job]:
 def prune_saved_states(db: Session, keep_dir: Path, limit: int) -> None:
     """Delete solver states nobody can continue: from a run that is no longer its case's newest,
     beyond the `limit` newest, or whose job is gone (study deleted). A queued job's state stays:
-    it is about to be resumed. Run by the worker, the only one that sees the files."""
+    it is about to be resumed. Run by the worker, the only one that sees the files.
+    `keep_dir` holds either the run directories or their archives (`<state>.tar.gz`)."""
     holders = db.execute(
         select(Job).where(Job.saved_state.is_not(None)).order_by(Job.id.desc())
     ).scalars()
@@ -70,8 +83,11 @@ def prune_saved_states(db: Session, keep_dir: Path, limit: int) -> None:
     db.commit()
     if keep_dir.is_dir():
         for path in keep_dir.iterdir():
-            if path.name not in kept:
-                shutil.rmtree(path, ignore_errors=True)
+            if path.name.removesuffix(ARCHIVE_SUFFIX) not in kept:
+                if path.is_dir():
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    path.unlink(missing_ok=True)
 
 
 def finish_job(db: Session, job: Job, *, error: str | None = None) -> None:

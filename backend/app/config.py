@@ -33,6 +33,19 @@ class Settings(BaseSettings):
     # Case directories: runs/ while they run, kept/ for unsettled runs that can be continued.
     OPENFOAM_WORK_DIR: Path = BASE_DIR / "cfd-runs"
     OPENFOAM_KEEP_UNSETTLED: int = 5  # at most this many in kept/, newest first
+    # Where unsettled runs are archived (one .tar.gz each) when the work directory doesn't
+    # outlive the worker, as in a Cloud Run job: a folder on the mounted bucket. Unset = kept/
+    # on the work directory is the only copy (docker compose's cfd-runs volume).
+    OPENFOAM_ARCHIVE_DIR: Path | None = None
+    # Drain mode (Cloud Run job): the worker exits once the queue is empty instead of polling.
+    WORKER_DRAIN: bool = False
+    # A job still "running" whose row hasn't changed for this long was cut off (its worker
+    # stopped). A live run writes its progress every few seconds, and no step takes longer.
+    WORKER_STALE_MINUTES: int = 15
+    # The Cloud Run job that runs the worker, as projects/<p>/locations/<region>/jobs/<name>.
+    # When set, queueing a run starts one execution of it (app/services/solver_launcher.py).
+    # Unset = a worker is already polling (docker compose).
+    OPENFOAM_JOB: str | None = None
     # Doubtful predictions are queued for a solver check automatically, at most this many per
     # agent request (the design doc's solver budget). 0 turns automatic checks off.
     AUTO_VERIFY_PER_REQUEST: int = 3
@@ -82,6 +95,10 @@ class Settings(BaseSettings):
     COST_COMPUTE_PER_S: float = 0.000058
     # One OpenFOAM run before its real duration is known (4 vCPU, 8 GiB, ~10 minutes as a job)
     COST_OPENFOAM_RUN_USD: float = 0.05
+    # Worker-seconds, set where the worker is billed (the Cloud Run job): the run's estimate is
+    # then replaced by its duration x this rate. 4 vCPU x $0.000018 + 8 GiB x $0.000002.
+    # Unset (a local worker costs nothing extra) keeps the estimate.
+    COST_OPENFOAM_PER_S: float | None = None
 
     @field_validator("DATABASE_URL")
     @classmethod

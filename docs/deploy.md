@@ -138,6 +138,8 @@ sign-in from the Vercel address then fails. Change single settings with
 `gcloud run services update aero-api --region "$REGION" --update-env-vars NAME=VALUE`. A merge
 that changes only `frontend/` needs no API deploy; Vercel builds the frontend on every push to
 `main`.
+A change to the solver worker (`app/worker.py`, `app/cfd/`) also needs the worker image
+rebuilt and the job updated (step 9).
 
 ## 6. The admin account
 
@@ -176,12 +178,78 @@ Supabase's free plan pauses a project after a week without activity.
 GitHub: the repository > Settings > Secrets and variables > Actions > Variables > New variable
 `DEMO_API_URL` = the value of `$API`. Run it once from the Actions tab to check.
 
+## 9. OpenFOAM runs (Cloud Run job)
+
+The solver worker runs as a Cloud Run job (decision 0026). Queueing a run makes the API start
+one execution; the execution solves what is queued, then exits, so nothing is billed while no
+run is waiting. A run takes about 3 to 10 minutes on 4 vCPU, roughly $0.02 to $0.05 at list
+price; the first 240,000 vCPU-seconds of jobs each month are free (about 16 hours of runs).
+
+Open a new terminal or set the variables again first:
+
+```bash
+export PROJECT=aero-lab-demo REGION=europe-west1
+export BUCKET="$PROJECT-data" SA="aero-api@$PROJECT.iam.gserviceaccount.com"
+export IMAGE="$REGION-docker.pkg.dev/$PROJECT/cloud-run-source-deploy/aero-worker"
+```
+
+Build the worker image (OpenFOAM plus the app, `backend/Dockerfile.worker`; about 10 minutes
+the first time). `cloud-run-source-deploy` is the registry step 5 created.
+
+```bash
+cd backend
+gcloud builds submit --config ../deploy/cloudbuild.worker.yaml --substitutions _IMAGE="$IMAGE"
+```
+
+Create the job and let the API's service account start it:
+
+```bash
+gcloud run jobs deploy aero-openfoam --image "$IMAGE" --region "$REGION" \
+  --service-account "$SA" --cpu 4 --memory 8Gi --task-timeout 1h --max-retries 0 \
+  --env-vars-file ../deploy/openfoam-job.env.yaml \
+  --set-secrets DATABASE_URL=aero-database-url:latest,JWT_SECRET_KEY=aero-jwt-secret:latest \
+  --add-volume name=data,type=cloud-storage,bucket="$BUCKET" \
+  --add-volume-mount volume=data,mount-path=/data
+gcloud run jobs add-iam-policy-binding aero-openfoam --region "$REGION" \
+  --member="serviceAccount:$SA" --role=roles/run.invoker
+```
+
+Check that it starts and finds the queue empty (the log ends with `queue empty: worker exits`):
+
+```bash
+gcloud run jobs execute aero-openfoam --region "$REGION" --wait
+gcloud beta run jobs logs read aero-openfoam --region "$REGION" --limit 20
+```
+
+Then ship the API version that starts the job, and turn runs on:
+
+```bash
+gcloud run deploy aero-api --source . --region "$REGION"
+gcloud run services update aero-api --region "$REGION" --update-env-vars \
+  OPENFOAM_ENABLED=true,OPENFOAM_JOB="projects/$PROJECT/locations/$REGION/jobs/aero-openfoam"
+```
+
+Try it: sign in as admin, run a case, press Verify with OpenFOAM. The run shows "queued" for
+about a minute while the job starts, then its residuals. Each execution appears under Cloud Run >
+Jobs > aero-openfoam in the console.
+
+- `--max-retries 0`: a failed run is reported as failed, not run again at a cost. A run cut off
+  by the one-hour timeout is picked up again by the next execution (at most three tries).
+- The job's disk lives in its memory and is gone when it exits; an unsettled run is saved to
+  `cfd-kept/` on the bucket as one archive, so Continue still works.
+- Several runs queued close together get one execution each and are solved side by side.
+- After a worker code change, build the image again and point the job at it:
+  `gcloud run jobs update aero-openfoam --image "$IMAGE" --region "$REGION"`.
+- To stop runs: `gcloud run services update aero-api --region "$REGION"
+  --update-env-vars OPENFOAM_ENABLED=false`.
+
 ## Costs
 
 Every chat turn, prediction and OpenFOAM run is stored with an estimated cost (decision 0025):
 LLM tokens at `COST_LLM_INPUT_PER_M` / `COST_LLM_OUTPUT_PER_M`, API time at
 `COST_COMPUTE_PER_S` (Cloud Run list price for 2 vCPU and 4 GiB), and `COST_OPENFOAM_RUN_USD`
-per run. Admins see them under Costs (account menu). When the month's estimate reaches
+per run until the job reports how long it ran; then the run is charged its duration at
+`COST_OPENFOAM_PER_S` (set in `deploy/openfoam-job.env.yaml`). Admins see them under Costs (account menu). When the month's estimate reaches
 `MONTHLY_BUDGET_USD` ($8), guests and accounts are paused until the 1st; admins can still use
 the app. Change any of these with
 `gcloud run services update aero-api --region "$REGION" --update-env-vars NAME=VALUE`.
@@ -200,4 +268,3 @@ the app. Change any of these with
 
 - Guests: set `GUEST_ENABLED=true`, `TURNSTILE_SITE_KEY` (env) and a `TURNSTILE_SECRET_KEY`
   secret, and `LIMIT_CONTACT` to how visitors reach the owner.
-- OpenFOAM as a Cloud Run job, then `OPENFOAM_ENABLED=true`.

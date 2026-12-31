@@ -130,6 +130,15 @@ This keeps the service's settings, secrets and storage mount. Don't re-run the f
 command from the guide on the live service: its `--env-vars-file` replaces every setting and
 drops the Vercel address from `CORS_ORIGINS`.
 
+OpenFOAM runs in a Cloud Run job. After a change to the solver worker (`app/worker.py`,
+`app/cfd/`), rebuild its image and point the job at it, from `backend/`:
+
+```bash
+IMAGE="europe-west1-docker.pkg.dev/$(gcloud config get-value project)/cloud-run-source-deploy/aero-worker"
+gcloud builds submit --config ../deploy/cloudbuild.worker.yaml --substitutions _IMAGE="$IMAGE"
+gcloud run jobs update aero-openfoam --image "$IMAGE" --region europe-west1
+```
+
 ## Ask the agent
 
 Open **Studio**, pick or create a study, and ask in the agent panel, for example:
@@ -206,11 +215,11 @@ aero-lab-agent/
 │       ├── lib/               NACA geometry, field decoding, colour maps, CFD run helpers
 │       └── api/               API clients
 ├── docs/
-│   ├── decisions/             Why each technical choice was made (0001 to 0025)
+│   ├── decisions/             Why each technical choice was made (0001 to 0026)
 │   ├── validation/            Accuracy reports against CFD, with raw rows
 │   ├── deploy.md              Hosting on Cloud Run, Supabase and Vercel
 │   └── dev-log.md             What changed each session
-├── deploy/                    Cloud Run service settings (no secrets)
+├── deploy/                    Cloud Run service and OpenFOAM job settings (no secrets)
 ├── docker-compose.yml         PostgreSQL + API + worker
 └── .github/workflows/         CI (lint, tests, eval smoke run, frontend build), database keep-alive
 ```
