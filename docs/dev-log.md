@@ -2,6 +2,21 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-31 · The Studio on phones
+
+**Changed** (decision 0027)
+- Under 900 px wide the Studio shows one panel at a time with a bottom tab bar: Agent, Flow,
+  Charts, Cases. Picking a case opens Flow; OpenFOAM actions open Charts; tabs with something
+  new get a dot. The desktop layout and its stored panel sizes are unchanged.
+- Flow on a phone: toolbar in one row that scrolls sideways, case name and coefficients under
+  it, colour legend at the bottom. The camera moves back on tall, narrow screens so the inflow
+  arrows and wake fit; one finger pans in 2D; a tap reads the flow.
+- `100dvh` page height, safe-area padding under the tab bar, 16 px chat input on touch screens.
+
+**Checked**: `npm run build` (type check included), Prettier; Playwright screenshots with the
+GNN at iPhone 13 (390 px: no sideways scroll, all four tabs, a card tap opening Flow), iPad
+portrait and 1440 px desktop (same layout as before).
+
 ## 2026-12-31 · Ready for guests: per-guest costs, prediction limit, live check script
 
 **Changed**

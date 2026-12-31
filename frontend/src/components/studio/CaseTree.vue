@@ -6,6 +6,7 @@
       <span class="tools">
         <button class="btn ghost icon" title="New study" @click="emit('new-study')">＋</button>
         <button
+          v-if="!fixed"
           class="btn ghost icon"
           title="Hide studies"
           aria-label="Hide studies"
@@ -66,6 +67,7 @@ defineProps<{
   baselineId: number | null
   surrogate: string
   agentModel: string | null
+  fixed?: boolean // no hide button (the phone layout, where it is a tab of its own)
 }>()
 const emit = defineEmits<{
   hide: []

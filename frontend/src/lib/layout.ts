@@ -1,6 +1,8 @@
 // The Studio's panel sizes: which side panels are open and where the dividers sit. Kept in the
 // browser. Sizes are stored as the user set them and clamped to the window when read, so a
 // layout made on a big screen still fits a small one and comes back when the window grows again.
+// Below COMPACT_BELOW the side-by-side panels can't fit at all, and the Studio shows one panel
+// at a time instead (`compact`); the stored sizes are left alone for when the window is wide.
 
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
@@ -10,6 +12,8 @@ const TOPBAR = 44
 const MIN_CENTER = 520
 const MIN_VIEWPORT = 180
 const MIN_CHART = 300
+// Under the minimum of the three columns (180 + 520 + 260) with room for the dividers.
+export const COMPACT_BELOW = 900
 
 const DEFAULTS = {
   left: 250,
@@ -64,6 +68,8 @@ export function useLayout() {
     return { left, right, params, dock, strip }
   })
 
+  const compact = computed(() => win.value.w < COMPACT_BELOW)
+
   // Dragging starts from the size on screen, not the stored one, so a clamped panel moves at once.
   function resize(key: SizeKey, from: number, delta: number) {
     wanted[key] = Math.round(Math.max(MIN[key], from + delta))
@@ -71,5 +77,5 @@ export function useLayout() {
   }
   const reset = (key: SizeKey) => (wanted[key] = DEFAULTS[key])
 
-  return { wanted, size, resize, reset }
+  return { wanted, size, compact, resize, reset }
 }

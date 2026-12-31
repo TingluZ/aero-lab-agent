@@ -13,7 +13,7 @@
     @pointermove="onMove"
     @pointerup="dragging = false"
     @lostpointercapture="dragging = false"
-    @pointerleave="emit('probe', null)"
+    @pointerleave="$event.pointerType === 'mouse' && emit('probe', null)"
   >
     <canvas ref="canvas" />
   </div>
@@ -219,24 +219,45 @@ function applyMode() {
     camera.position.set(0.45, 0, 3.3)
     controls.enableRotate = false
     controls.mouseButtons.LEFT = THREE.MOUSE.PAN
+    controls.touches.ONE = THREE.TOUCH.PAN
     floor.visible = false
   } else {
     camera.position.set(-0.75, 0.95, 2.35)
     controls.enableRotate = true
     controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE
+    controls.touches.ONE = THREE.TOUCH.ROTATE
     floor.visible = true
   }
+  // The distances above suit a landscape view. A tall, narrow one (a phone held upright) moves
+  // back until the inflow arrows and the wake still fit across it.
+  camera.position.sub(target).multiplyScalar(widthFit()).add(target)
   controls.target.copy(target)
   controls.update()
 }
 
+// How much further back than the landscape distance the camera sits: enough that the view is at
+// least FIT_WIDTH chords wide at the 2D distance.
+const FIT_WIDTH = 1.75
+function widthFit() {
+  const across = 2 * 3.3 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
+  return Math.max(1, FIT_WIDTH / across)
+}
+
+// A viewer that starts hidden (a phone showing another panel) has no size yet; it is framed the
+// first time it has one (set once the scene is built, in onMounted).
+let framed = true
 function resize() {
   const el = host.value
   if (!el || !renderer) return
   const { clientWidth: w, clientHeight: h } = el
+  if (!w || !h) return
   renderer.setSize(w, h, false)
-  camera.aspect = w / Math.max(h, 1)
+  camera.aspect = w / h
   camera.updateProjectionMatrix()
+  if (!framed) {
+    framed = true
+    applyMode()
+  }
 }
 
 // Dragging the profile line, 2D only (in 3D the left button turns the view). Handled in the
@@ -245,6 +266,7 @@ const GRAB_PX = 7
 const dragging = ref(false)
 const overStation = ref(false)
 function onDown(ev: PointerEvent) {
+  if (ev.pointerType !== 'mouse') onMove(ev) // a touch has no hover: a tap reads the flow
   if (ev.button !== 0 || !nearStation(ev)) return
   ev.stopPropagation()
   dragging.value = true
@@ -301,6 +323,7 @@ onMounted(() => {
   buildArrows()
   placeStation()
   applyMode()
+  framed = host.value!.clientWidth > 0
   const loop = () => {
     frame = requestAnimationFrame(loop)
     controls.update()

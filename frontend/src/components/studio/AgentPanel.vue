@@ -6,7 +6,13 @@
       <span class="eyebrow">Agent</span>
       <span class="tools">
         <button class="btn ghost" :disabled="!studyId" @click="emit('new-chat')">New chat</button>
-        <button class="btn ghost" title="Hide agent" aria-label="Hide agent" @click="emit('hide')">
+        <button
+          v-if="!fixed"
+          class="btn ghost"
+          title="Hide agent"
+          aria-label="Hide agent"
+          @click="emit('hide')"
+        >
           »
         </button>
       </span>
@@ -114,6 +120,7 @@ const props = defineProps<{
   messages: Message[]
   sending: boolean
   agentModel: string | null
+  fixed?: boolean // no hide button (the phone layout, where it is a tab of its own)
 }>()
 const emit = defineEmits<{
   send: [text: string]
@@ -359,6 +366,12 @@ td.unverified {
 .chip {
   font-size: 11px;
   color: var(--text-3);
+}
+/* 16 px or more, or iOS zooms the page in when the box is tapped */
+@media (pointer: coarse) {
+  .composer textarea {
+    font-size: 16px;
+  }
 }
 .send {
   width: 30px;

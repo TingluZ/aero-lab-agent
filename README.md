@@ -215,7 +215,7 @@ aero-lab-agent/
 │       ├── lib/               NACA geometry, field decoding, colour maps, CFD run helpers
 │       └── api/               API clients
 ├── docs/
-│   ├── decisions/             Why each technical choice was made (0001 to 0026)
+│   ├── decisions/             Why each technical choice was made (0001 to 0027)
 │   ├── validation/            Accuracy reports against CFD, with raw rows
 │   ├── deploy.md              Hosting on Cloud Run, Supabase and Vercel
 │   └── dev-log.md             What changed each session
