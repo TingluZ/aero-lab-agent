@@ -33,7 +33,7 @@
               <img
                 v-if="row.avatar"
                 style="display: block; width: 50px; height: 50px; border-radius: 50%"
-                :src="row.avatar"
+                :src="apiAsset(row.avatar)"
                 alt=""
               />
             </div>
@@ -125,6 +125,7 @@
 <script setup>
 import { createUserApi, getUserPageList, updateUserApi, deleteUserApi } from '@/api/user'
 import { ref, reactive, onMounted } from 'vue'
+import { apiAsset } from '@/utils/asset'
 import { Search, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 

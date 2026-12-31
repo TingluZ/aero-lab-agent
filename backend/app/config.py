@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     GUEST_PREDICTIONS_PER_DAY: int = 40  # new surrogate cases per guest (chat or API)
     GUEST_SIGNUPS_PER_IP_PER_DAY: int = 5
     MEMBER_CHAT_PER_DAY: int = 100
+    # False where no solver worker runs (the first cloud deployment): nobody can queue a run,
+    # so no job waits forever in "queued".
+    OPENFOAM_ENABLED: bool = True
     OPENFOAM_PER_USER_PER_DAY: int = 3
     OPENFOAM_PER_MONTH: int = 60  # all accounts together, admins included
     # Shown when a limit is reached, e.g. "email jane@example.com".
@@ -69,6 +72,16 @@ class Settings(BaseSettings):
     # address (local, Docker); 1 behind one proxy that appends the client address (Cloud Run).
     FORWARDED_HOPS: int = 0
     LOGIN_FAILURES_PER_15_MIN: int = 5  # per address and account name
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _psycopg_driver(cls, url: str) -> str:
+        """Accept the plain postgresql:// (or postgres://) string that Supabase and other hosts
+        show, and use the psycopg 3 driver the app installs."""
+        for prefix in ("postgresql://", "postgres://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
 
     # extra="ignore": backend/.env also holds provider keys (OPENAI_API_KEY, ...) that app/llm.py
     # reads itself; Settings must not reject them.

@@ -53,6 +53,10 @@ uv run python -m app.worker           # in a second terminal
 uv run pytest
 ```
 
+Sign-up is closed by default: set `SIGNUP_OPEN=true` in `backend/.env` for a local setup, or
+create accounts with `uv run python scripts/create_user.py <username> [--admin]`. Hosting the
+demo on Cloud Run, Supabase and Vercel: [docs/deploy.md](docs/deploy.md).
+
 ## Ask the agent
 
 Open **Studies → New chat** and ask, for example:

@@ -16,7 +16,7 @@ services:
       retries: 15
 
   api:
-    build: ./backend
+    build: {context: ./backend, args: {FETCH_GNN: "0"}}   # model files are mounted below
     # Secrets and settings (JWT_SECRET_KEY, API keys) come from backend/.env, the same file used
     # without Docker. Values under `environment` override it for the container.
     env_file: &backend-env-file ./backend/.env

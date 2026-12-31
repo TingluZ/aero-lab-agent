@@ -383,16 +383,20 @@ const { userInfo } = useUser()
 const usage = ref<{
   role: string
   can_run_openfoam: boolean
+  openfoam_note: string | null
   chat_used_today: number
   chat_limit_per_day: number | null
   contact: string
 } | null>(null)
 const isGuest = computed(() => (usage.value?.role ?? userInfo.value?.role) === 'guest')
-const cfdLocked = computed(() =>
-  isGuest.value
-    ? `OpenFOAM runs need an account. Guests get the surrogate only; for an account, ${usage.value?.contact ?? 'contact the site owner'}.`
-    : undefined
-)
+// Why this account can't start OpenFOAM runs (guests, or a deployment without the solver)
+const cfdLocked = computed(() => {
+  if (isGuest.value)
+    return `OpenFOAM runs need an account. Guests get the surrogate only; for an account, ${usage.value?.contact ?? 'contact the site owner'}.`
+  if (usage.value?.can_run_openfoam === false)
+    return usage.value.openfoam_note ?? 'OpenFOAM runs are not available.'
+  return undefined
+})
 async function loadUsage() {
   // the response interceptor unwraps axios responses to the API's {code, data} envelope
   const res = (await getUsageApi().catch(() => null)) as { code?: number; data?: any } | null

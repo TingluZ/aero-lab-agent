@@ -282,3 +282,39 @@ def test_address_hash_changes_daily_and_hides_the_address():
     assert h == usage_service.hash_ip("1.2.3.4", day="2026-12-30")
     assert h != usage_service.hash_ip("1.2.3.4", day="2026-12-31")
     assert "1.2.3.4" not in h and len(h) == 32
+
+
+# --- deployment settings -------------------------------------------------------------------------
+
+
+def test_openfoam_can_be_switched_off_for_everyone(client, auth, db, monkeypatch):
+    monkeypatch.setattr(settings, "OPENFOAM_ENABLED", False)
+    case = new_case(client, auth)["data"]
+    res = client.post(f"/api/cases/{case['id']}/verify", headers=auth).json()
+    assert res["code"] == 403 and "deployment" in res["message"]
+    admin = User(username="root", password="x", name="root", role="admin")
+    db.add(admin)
+    db.commit()
+    assert usage_service.openfoam_refusal(db, admin) is not None
+    usage = client.get("/api/user/usage", headers=auth).json()["data"]
+    assert usage["can_run_openfoam"] is False and "deployment" in usage["openfoam_note"]
+
+
+@pytest.mark.parametrize(
+    ("given", "used"),
+    [
+        (
+            "postgresql://u:p%40x@host:5432/postgres",
+            "postgresql+psycopg://u:p%40x@host:5432/postgres",
+        ),
+        ("postgres://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
+        ("postgresql+psycopg://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
+        ("sqlite:///x.db", "sqlite:///x.db"),
+    ],
+)
+def test_database_url_accepts_the_hosts_plain_string(given, used):
+    assert type(settings)(DATABASE_URL=given).DATABASE_URL == used
+
+
+def test_health_checks_the_database(client):
+    assert client.get("/health").json()["database"] == "ok"

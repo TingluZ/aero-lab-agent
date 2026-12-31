@@ -23,7 +23,7 @@
             accept="image/jpeg, image/jpg, image/gif, image/webp, image/png"
             :before-upload="beforeAvatarUpload"
           >
-            <img v-if="form.avatar" :src="form.avatar" class="avatar" />
+            <img v-if="form.avatar" :src="apiAsset(form.avatar)" class="avatar" />
             <el-icon v-else class="avatar-uploader-icon"><Plus /></el-icon>
           </el-upload>
         </el-form-item>
@@ -56,6 +56,7 @@
 import { getUserInfo, updateUserInfo } from '@/api/user'
 import { uploadFileApi } from '@/api/file'
 import { ref, reactive, onMounted } from 'vue'
+import { apiAsset } from '@/utils/asset'
 import { useUser } from '@/utils/user'
 import { ElMessage } from 'element-plus'
 

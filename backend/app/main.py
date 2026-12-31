@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
+from sqlalchemy import text
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api import api
@@ -14,6 +15,7 @@ from app.common.exceptions import (
     validation_exception_handler,
 )
 from app.config import settings
+from app.database import SessionLocal
 from app.observability import setup_tracing
 
 # Tables are created by Alembic migrations (alembic upgrade head), not at import time.
@@ -53,4 +55,12 @@ def uploaded_image(name: str):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "predictor": settings.PREDICTOR}
+    """Liveness plus one database round trip, so an external ping (the keep-alive workflow)
+    also counts as database activity for hosts that pause idle databases."""
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+        database = "ok"
+    except Exception as exc:  # report, don't crash: the check is for humans and pings
+        database = f"error: {type(exc).__name__}"
+    return {"status": "ok", "predictor": settings.PREDICTOR, "database": database}
