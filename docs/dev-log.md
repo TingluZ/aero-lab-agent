@@ -2,6 +2,16 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2026-12-31 · Deploy guide: updating a live service; Costs page error state
+
+**Changed**: `docs/deploy.md` has an Updating section: later versions ship with
+`gcloud run deploy aero-api --source . --region "$REGION"`, which keeps settings, secrets and
+the bucket mount. Re-running the first deploy command would replace every environment variable
+(`--env-vars-file`) and drop `CORS_ORIGINS`. The Costs page says why it is empty when its
+request fails (a 404 there means the API predates the page).
+
+**Checked**: `npm run build`.
+
 ## 2026-12-31 · Cost tracking, monthly budget switch, admin Costs page
 
 **Built** (decision 0025)

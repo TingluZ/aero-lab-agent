@@ -122,7 +122,22 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:$NUMBER-compute@developer.gserviceaccount.com" --role=roles/run.builder
 ```
 
-The same `deploy` command ships every later version.
+## Updating
+
+After a change is merged, ship it with the short form, from `backend/`. It keeps the service's
+settings, secrets and bucket mount; only the code changes:
+
+```bash
+cd backend
+gcloud run deploy aero-api --source . --region "$REGION"
+```
+
+Don't run step 5's full command again on a live service: `--env-vars-file` replaces every
+environment variable, which drops `CORS_ORIGINS` (step 7) and any other value set since, and
+sign-in from the Vercel address then fails. Change single settings with
+`gcloud run services update aero-api --region "$REGION" --update-env-vars NAME=VALUE`. A merge
+that changes only `frontend/` needs no API deploy; Vercel builds the frontend on every push to
+`main`.
 
 ## 6. The admin account
 
