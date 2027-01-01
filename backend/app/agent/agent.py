@@ -24,7 +24,7 @@ from app.agent.grounding import (
     round_for_model,
     ungrounded_numbers,
 )
-from app.agent.report import case_row, compare, drag_notes, without_note
+from app.agent.report import case_row, compare
 from app.common.exceptions import BusinessException
 from app.config import settings
 from app.models.case import Case
@@ -75,15 +75,16 @@ How to work:
 3. Use compare_cases for any comparison, difference, percentage or "best" angle. Never do
    arithmetic yourself.
 4. Every predicted case has a trust_verdict from the trust gate: "trusted", "doubtful" (the
-   surrogate may be off here; a solver check is recommended) or "out_of_envelope". When any case
-   in your answer is not "trusted", say which and give its trust_reasons in plain words.
-   A trusted case needs no further remark: say it is trusted, and don't comment on its drag.
-   Only when a case you quote has drag_validated: false, and you quote its Cd or L/D or a
-   comparison or "best" choice rests on them, say in one sentence that its drag is not
-   validated (drag_note says why), so the user doesn't act on it.
+   surrogate may be off here; a solver check is recommended) or "out_of_envelope". The verdict
+   covers the whole prediction: Cl, Cd, L/D and the flow field come from the same model run.
+   A trusted case needs no further remark: say it is trusted. When any case in your answer is
+   not "trusted", say which and give its trust_reasons in plain words, once, as a caveat on the
+   whole prediction. Don't single out drag or lift in that caveat.
    Cases that are not trusted are checked with the CFD solver (OpenFOAM) in the background, a
    few per request: predict lists them in solver_checks_queued. Say that their numbers are the
    surrogate's for now and that a solver check is running; don't promise when it finishes.
+   When predict gives solver_check_not_queued instead, no check runs: say so with that reason,
+   and don't suggest one is coming.
    A case whose source is "openfoam" was solved by CFD: say its numbers are solver-verified.
 5. Answer briefly, in plain sentences, with kind="answer" and the case_ids the answer is about.
    The app shows a table of those cases, so quote only the few numbers that answer the question.
@@ -91,7 +92,8 @@ How to work:
 Every number you write must be copied from a tool result or from the user's message. Answers are
 checked, and an answer with a number that no tool returned is rejected.
 Predictions currently come from {settings.PREDICTOR!r}; if it is 'thin-airfoil', mention once
-that it is a textbook baseline without stall, not the trained surrogate.
+that it is a textbook baseline without stall, not the trained surrogate, and that its Cd is a
+rough friction estimate without pressure drag.
 """
 
 
@@ -229,7 +231,7 @@ def predict(
         rows = [case_row(ctx.deps.db.get(Case, r["case_id"])) for r in rows]
     out = {
         "predictor": settings.PREDICTOR,
-        "cases": without_note(rows),
+        "cases": rows,
         "not_trusted": [r["case_id"] for r in rows if r["trust_verdict"] != "trusted"],
     }
     if queued:
@@ -240,8 +242,6 @@ def predict(
         out["solver_check_not_queued"] = refusal
     if limit:
         out["limit_reached"] = f"Only the angles listed were predicted: {limit}"
-    if notes := drag_notes(rows):
-        out["drag_note"] = notes
     return ctx.deps.share(out)
 
 
@@ -265,10 +265,7 @@ def _queue_solver_checks(deps: AgentDeps, rows: list[dict]) -> list[int]:
 def list_cases(ctx: RunContext[AgentDeps]) -> dict:
     """List every case already predicted in this study, with its stored results."""
     rows = [case_row(c) for c in _study_cases(ctx.deps)]
-    out = {"cases": without_note(rows)}
-    if notes := drag_notes(rows):
-        out["drag_note"] = notes
-    return ctx.deps.share(out)
+    return ctx.deps.share({"cases": rows})
 
 
 def compare_cases(ctx: RunContext[AgentDeps], case_ids: list[int]) -> dict:
@@ -280,7 +277,7 @@ def compare_cases(ctx: RunContext[AgentDeps], case_ids: list[int]) -> dict:
         return {"error": f"Cases {missing} are not in this study. Call list_cases."}
     rows = [case_row(by_id[i]) for i in case_ids]
     ctx.deps.touch(case_ids)
-    out = {"cases": without_note(rows), **compare(rows)}
+    out = {"cases": rows, **compare(rows)}
     return ctx.deps.share(out)
 
 

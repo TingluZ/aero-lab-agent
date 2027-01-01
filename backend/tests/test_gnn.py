@@ -312,7 +312,6 @@ def test_gnn_prediction_has_members_signals_and_fields(gnn):
         and len(pred.signals["cl_meshes"]) == GnnPredictor.N_MEMBERS
     )
     assert pred.cl == pytest.approx(np.mean(pred.signals["cl_seeds"]))  # forces are linear
-    assert pred.signals["drag_note"]
     assert {"wall_slip", "freestream_error", "cd_seeds", "cp_inv_min"} <= set(pred.signals)
     assert pred.signals["cp_inv_min"] < -0.3  # the fixture is a forces-v3 (panel) model
     assert pred.cd == pytest.approx(np.mean(pred.signals["cd_seeds"]))
@@ -437,30 +436,16 @@ def test_cases_stored_before_the_seed_ensemble_still_get_the_mesh_check():
     assert checks["mesh"] is False and "ensemble" not in checks
 
 
-def test_drag_of_an_old_model_is_never_validated_and_does_not_change_the_verdict():
+def test_verdict_covers_drag_with_no_flag_of_its_own():
+    """Cl, Cd and the flow field come from one model run: the verdict is the only trust signal
+    (decision 0029). An odd Cd doesn't change it, and no separate drag flag is returned."""
     from app.surrogate.trust import evaluate
 
-    signals = {**GOOD, "cd": -0.01, "drag_note": "GNN drag note"}  # even an impossible Cd
-    out = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, signals)
-    assert out["verdict"] == "trusted"
-    assert out["drag"] == {"validated": False, "detail": "GNN drag note"}
-    baseline = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, None)
-    assert baseline["drag"]["validated"] is False and "flat-plate" in baseline["drag"]["detail"]
-
-
-def test_drag_of_a_drag_trained_model_is_validated_only_when_trusted():
-    from app.surrogate.trust import DRAG_VALIDATED_NOTE, evaluate
-
-    v3 = {**GOOD, "drag_validatable": True, "drag_note": "doubtful drag note"}
-    trusted = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, v3)
-    assert trusted["verdict"] == "trusted"
-    assert trusted["drag"] == {"validated": True, "detail": DRAG_VALIDATED_NOTE}
-    assert not any(ch.isdigit() for ch in DRAG_VALIDATED_NOTE)  # the agent may quote it
-    doubtful = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, {**v3, "wall_slip": 0.1})
-    assert doubtful["verdict"] == "doubtful"
-    assert doubtful["drag"] == {"validated": False, "detail": "doubtful drag note"}
-    out = evaluate(parse_naca("NACA 0025"), 4.0, 50.0, v3)  # outside the training shapes
-    assert out["verdict"] == "out_of_envelope" and out["drag"]["validated"] is False
+    out = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, {**GOOD, "cd": -0.01})
+    assert out["verdict"] == "trusted" and "drag" not in out
+    doubtful = evaluate(parse_naca("NACA 2412"), 4.0, 50.0, {**GOOD, "wall_slip": 0.1})
+    assert doubtful["verdict"] == "doubtful" and "drag" not in doubtful
+    assert "drag" not in evaluate(parse_naca("NACA 2412"), 4.0, 50.0, None)
 
 
 def test_baseline_check_is_skipped_near_stall():
