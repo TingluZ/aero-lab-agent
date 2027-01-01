@@ -117,7 +117,8 @@ def test_user_list_shows_when_each_account_last_used_the_demo(client, db):
     headers = register_and_login(client, "root", "admin-password-1")
     db.query(User).filter_by(username="root").update({"role": "admin"})
     db.commit()
-    guest, idle = make_user(db, "guest-9", "guest"), make_user(db, "idle")
+    guest = make_user(db, "guest-9", "guest")
+    make_user(db, "idle")  # never used the demo
     usage_service.record(db, guest, "guest")
     later = usage_service.record(db, guest, "chat")
 
