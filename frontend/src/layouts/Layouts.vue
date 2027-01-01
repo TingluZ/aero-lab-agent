@@ -18,15 +18,11 @@
 </template>
 
 <script setup>
-import router from '@/router'
-import { logout } from '@/utils/auth'
+import { signOut as signOutAs } from '@/utils/guest'
 import { useUser } from '@/utils/user'
 
 const { userInfo } = useUser()
-const signOut = () => {
-  logout()
-  router.push('/login')
-}
+const signOut = () => signOutAs(userInfo.value?.role === 'guest')
 </script>
 
 <style scoped>

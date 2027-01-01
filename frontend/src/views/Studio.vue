@@ -417,7 +417,7 @@ import {
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
-import { logout } from '@/utils/auth'
+import { signOut } from '@/utils/guest'
 import { getUsageApi } from '@/api/user'
 import { useUser } from '@/utils/user'
 import AgentPanel from '@/components/studio/AgentPanel.vue'
@@ -1050,10 +1050,8 @@ async function verify(id: number, options?: VerifyOptions) {
 }
 
 function onUserCommand(cmd: string) {
-  if (cmd === 'logout') {
-    logout()
-    router.push('/login')
-  } else router.push(`/manager/${cmd}`)
+  if (cmd === 'logout') signOut(isGuest.value)
+  else router.push(`/manager/${cmd}`)
 }
 
 onMounted(async () => {
