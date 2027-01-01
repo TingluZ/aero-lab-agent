@@ -118,7 +118,7 @@
               {{ (reynolds(selected.u_inf) / 1e6).toFixed(2) }}M
             </div>
             <div class="case-tags">
-              <TrustBadge :case="selected" />
+              <TrustBadge :case="selected" with-reason />
               <span class="src num">{{ latest(selected)?.source }}</span>
             </div>
           </div>
@@ -325,6 +325,7 @@
     </button>
     <!-- v-show, not v-if: hiding the agent keeps a half-written message -->
     <AgentPanel
+      ref="agentPanel"
       v-show="compact ? pane === 'agent' : layout.rightOpen"
       class="right-rail"
       :study-id="studyId"
@@ -372,7 +373,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  reactive,
+  ref,
+  shallowRef,
+  watch
+} from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
@@ -389,6 +400,7 @@ import PanelDivider from '@/components/studio/PanelDivider.vue'
 import ParameterPanel from '@/components/studio/ParameterPanel.vue'
 import ProfileChart from '@/components/studio/ProfileChart.vue'
 import TrustBadge from '@/components/studio/TrustBadge.vue'
+import { TRUST_ACTIONS } from '@/lib/trustActions'
 import VariantStrip from '@/components/studio/VariantStrip.vue'
 import {
   chatApi,
@@ -766,6 +778,19 @@ async function openCfd(id: number) {
   if (compact.value) show('charts')
 }
 
+// The trust badges' "why" panel: queue a run, or hand the question to the agent.
+const agentPanel = ref<InstanceType<typeof AgentPanel>>()
+provide(TRUST_ACTIONS, {
+  compact,
+  cfdLocked,
+  verify: (id) => verify(id),
+  ask: (text) => {
+    if (compact.value) show('agent')
+    else layout.rightOpen = true
+    nextTick(() => agentPanel.value?.prefill(text))
+  }
+})
+
 async function verify(id: number, options?: VerifyOptions) {
   const res = await verifyCaseApi(id, options)
   if (res.code === 200) {
@@ -927,6 +952,8 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   margin-top: 2px;
 }
 .case-tags {
+  pointer-events: auto; /* the trust badge opens its explanation; the rest passes to the field */
+  width: max-content;
   display: flex;
   gap: 10px;
   align-items: center;

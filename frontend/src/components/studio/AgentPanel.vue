@@ -90,6 +90,7 @@
     </div>
     <div class="composer">
       <textarea
+        ref="input"
         v-model="draft"
         rows="3"
         :disabled="!studyId || sending"
@@ -129,6 +130,7 @@ const emit = defineEmits<{
   hide: []
 }>()
 const draft = ref('')
+const input = ref<HTMLTextAreaElement>()
 const scroller = ref<HTMLDivElement>()
 const suggestions = [
   'NACA 2412 from 0 to 10 degrees in steps of 2 at 50 m/s',
@@ -167,6 +169,14 @@ function send() {
   draft.value = ''
   emit('send', text)
 }
+
+/** Put a question in the message box for the user to send or edit (the trust panel's "Ask the
+ *  agent"). It replaces an empty box only, so a half-written message is kept. */
+function prefill(text: string) {
+  if (!draft.value.trim()) draft.value = text
+  nextTick(() => input.value?.focus())
+}
+defineExpose({ prefill })
 
 watch(
   () => [props.messages.length, props.sending],
