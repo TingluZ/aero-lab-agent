@@ -35,3 +35,11 @@ it as the `grounded` check).
 **Limits.** Small integers (0 to 10) pass unchecked, since prose counts things. A number written
 coarsely ("about 0.5") matches anything that rounds to it. A number can be right but attached
 to the wrong case; the evals' parse check covers the inputs side of that, not the prose.
+
+**Update 2027-01-01: rounded tool results.** The model copied floats at full precision into
+its prose ("Cl = 1.34317566391271"). Tool results now reach the model with every float rounded
+to 4 significant figures (`round_for_model`, `AgentDeps.share`); integers such as case ids are
+unchanged. The stored results and the table under each answer keep full precision, and both the
+full and the rounded values are allowed numbers, so the check is as strict as before. Four
+figures keep Cd's leading digits (0.01204) and percentage changes to a tenth of a percent in
+the usual range.

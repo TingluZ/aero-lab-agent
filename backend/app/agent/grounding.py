@@ -7,6 +7,10 @@ user typed. A number matches if it equals an allowed value at the precision it w
 (0.512 matches 0.51238; 85 matches 84.6). Anything else fails the check, and the agent is told
 which number to fix.
 
+Tool results reach the model with floats rounded to MODEL_DIGITS significant figures
+(`round_for_model`), so it quotes 1.343 rather than 1.34317566391271. Both the full and the
+rounded values are allowed.
+
 Small integers (0 to 10) pass, since prose counts things ("3 cases"). Airfoil codes like
 NACA 2412 are not numbers and are removed before checking.
 """
@@ -19,6 +23,7 @@ _AIRFOIL = re.compile(r"\bNACA[\s-]*\d{4,5}\b", re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\w.])[-+−]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?")
 _MILLION = re.compile(r"^\s*(?:[Mm]illion\b|M\b(?!/))")  # "3 million", "3.2M"; not "46.8 m/s"
 SMALL_INTEGERS = 10
+MODEL_DIGITS = 4  # significant figures of the floats the model sees
 
 
 def numbers_in(text: str) -> list[tuple[str, float, int]]:
@@ -55,6 +60,18 @@ def flatten_numbers(obj) -> Iterable[float]:
     elif isinstance(obj, list | tuple):
         for value in obj:
             yield from flatten_numbers(value)
+
+
+def round_for_model(obj, digits: int = MODEL_DIGITS):
+    """A copy of a tool result with every float rounded to `digits` significant figures.
+    Integers (case ids), booleans and strings are left as they are."""
+    if isinstance(obj, float):
+        return float(f"{obj:.{digits}g}") if math.isfinite(obj) else obj
+    if isinstance(obj, dict):
+        return {key: round_for_model(value, digits) for key, value in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [round_for_model(value, digits) for value in obj]
+    return obj
 
 
 def _matches(value: float, decimals: int, allowed: float) -> bool:

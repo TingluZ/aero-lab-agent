@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agent.grounding import ungrounded_numbers
+from app.agent.grounding import round_for_model, ungrounded_numbers
 from app.agent.scripted import reply, scripted_model, tool
 from app.llm import LLMConfigError, get_model, split_model_spec
 from app.models.study import Study
@@ -137,6 +137,33 @@ def test_airfoil_outside_the_training_family_needs_confirmation(db, study):
     assert seen["error"] == "outside_training_range"
     assert any("XX = 25" in r for r in seen["reasons"])
     assert not study.cases
+
+
+def test_tool_results_reach_the_model_rounded(db, study):
+    seen = {}
+
+    def answer(out):
+        seen.update(out)
+        return f"Cl is {out['cases'][0]['cl']} and L/D is {out['cases'][0]['l_over_d']}."
+
+    reply_msg = run(
+        db,
+        study,
+        "NACA 2412 at 4 degrees, 50 m/s",
+        [tool("predict", airfoil="NACA 2412", aoa_deg=[4], u_inf=50), reply("answer", answer)],
+    )
+    row = seen["cases"][0]
+    for key in ("cl", "cd", "l_over_d"):
+        assert row[key] == float(f"{row[key]:.4g}")
+    assert isinstance(row["case_id"], int)
+    assert reply_msg.meta["grounding"] == "passed"
+    # the stored result keeps full precision
+    assert chat_service.report_for(reply_msg)["rows"][0]["cl"] == pytest.approx(row["cl"], 1e-3)
+
+
+def test_round_for_model():
+    out = round_for_model({"cl": 1.34317566391271, "id": 7, "ok": True, "xs": [81.0349, 0.0120351]})
+    assert out == {"cl": 1.343, "id": 7, "ok": True, "xs": [81.03, 0.01204]}
 
 
 def test_comparison_differences_come_from_code(db, study):
