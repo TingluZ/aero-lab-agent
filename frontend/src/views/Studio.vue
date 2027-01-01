@@ -19,7 +19,12 @@
         <span>AERO<b>LAB</b></span>
       </div>
       <nav class="crumbs">
-        <span>{{ study?.name ?? 'No study' }}</span>
+        <span v-if="loadState === 'ready' || study">{{ study?.name ?? 'No study' }}</span>
+        <template v-else-if="loadState === 'failed'">
+          <span class="load-note bad">Can't connect</span>
+          <button class="linkish" @click="openStudio">Try again</button>
+        </template>
+        <span v-else class="load-note">{{ reconnecting ? 'Reconnecting…' : 'Loading…' }}</span>
         <template v-if="selected && !compact"
           ><i>/</i><span class="num">{{ caseLabel(selected) }}</span></template
         >
@@ -97,6 +102,7 @@
       <section v-show="!compact || pane === 'flow'" class="viewport">
         <FieldViewer
           ref="viewer"
+          :key="viewerKey"
           :field="field"
           :quantity="quantity"
           :range="range"
@@ -108,6 +114,7 @@
           :station="showStation ? station : null"
           @probe="probe = $event"
           @update:station="station = $event"
+          @context-lost="viewerKey++"
         />
 
         <div class="overlay top-left">
@@ -335,11 +342,16 @@
       :study-id="studyId"
       :messages="messages"
       :sending="sending"
+      :waiting-since="waitingSince"
+      :reply-missing="replyMissing"
+      :loading="loadNote"
+      :load-failed="loadState === 'failed'"
       :agent-model="agentModel"
       :fixed="compact"
       :guest="isGuest"
       :messages-left="messagesLeft"
       @send="sendChat"
+      @retry="openStudio"
       @new-study="newStudy"
       @select-case="pickCase"
       @hide="layout.rightOpen = false"
@@ -503,6 +515,7 @@ const chartTab = ref<'cp' | 'lift' | 'cfd'>('cp')
 const convergence = shallowRef<Convergence | null>(null)
 const station = ref(0.5) // x/c of the profile line
 const viewer = ref<InstanceType<typeof FieldViewer>>()
+const viewerKey = ref(0) // bumped to rebuild the viewer when its WebGL context is gone for good
 
 const study = computed(() => studies.value.find((s) => s.id === studyId.value) ?? null)
 const selected = computed(() => cases.value.find((c) => c.id === caseId.value) ?? null)
@@ -571,17 +584,31 @@ function deltaTone(key: CoeffKey) {
 }
 
 // --- loading -----------------------------------------------------------------------------------
-async function loadStudies() {
-  const res = await listStudiesApi()
-  if (res.code === 200) studies.value = res.data
+async function loadStudies(quiet = false): Promise<boolean> {
+  const res = await listStudiesApi(quiet).catch(() => null)
+  if (res?.code !== 200) return false
+  studies.value = res.data
+  return true
 }
 
 // `preferCase`: select this case if the study has it (a refresh, a queued run), else the newest.
-async function selectStudy(id: number, preferCase: number | null = null) {
+// Returns false when the cases or messages didn't load (what was on screen stays). `quiet`: no
+// error toast, for retries and background refreshes.
+async function selectStudy(
+  id: number,
+  preferCase: number | null = null,
+  quiet = false
+): Promise<boolean> {
   studyId.value = id
-  const [c, m] = await Promise.all([listCasesApi(id), listMessagesApi(id)])
-  if (c.code === 200) cases.value = c.data
-  if (m.code === 200) messages.value = m.data
+  const [c, m] = await Promise.all([
+    listCasesApi(id, quiet).catch(() => null),
+    listMessagesApi(id, quiet).catch(() => null)
+  ])
+  if (studyId.value !== id) return false // another study was opened meanwhile
+  if (c?.code === 200) cases.value = c.data
+  if (m?.code === 200) messages.value = m.data
+  if (c?.code !== 200 || m?.code !== 200) return false
+  followPendingQuestion()
   const stored = Number(localStorage.getItem(baselineKey(id)))
   baselineId.value = cases.value.some((x) => x.id === stored)
     ? stored
@@ -595,6 +622,142 @@ async function selectStudy(id: number, preferCase: number | null = null) {
     clearField()
     rememberView()
   }
+  return true
+}
+
+// --- opening the Studio, and coming back to it -------------------------------------------------
+// A phone often reloads a page that sat in the background, and the reload can reach a server that
+// has scaled to zero and is still starting. So the first load is retried, and until it succeeds
+// the Studio says it is loading rather than showing the empty first-visit welcome as if there
+// were no studies. Chat and Run surrogate wait for it too, so they can't start a new study that
+// hides the one being loaded.
+type LoadState = 'loading' | 'ready' | 'failed'
+const loadState = ref<LoadState>('loading')
+const reconnecting = ref(false) // the first try failed and the Studio is trying again
+const RETRY_S = [2, 4, 8, 15] // waits between tries: about half a minute, plus the tries themselves
+const loadNote = computed(() =>
+  loadState.value === 'ready'
+    ? null
+    : loadState.value === 'failed'
+      ? "Can't reach the server right now."
+      : reconnecting.value
+        ? 'Reconnecting to the server…'
+        : 'Loading your studies…'
+)
+const sleep = (ms: number) => new Promise((done) => window.setTimeout(done, ms))
+
+async function loadOnce(): Promise<boolean> {
+  if (!(await loadStudies(true))) return false
+  const view = savedView()
+  // GET /api/studies lists the newest first
+  const id = studies.value.some((s) => s.id === view.study) ? view.study : studies.value[0]?.id
+  return id == null || (await selectStudy(id, view.case, true))
+}
+
+let opening = false
+async function openStudio() {
+  if (opening) return
+  opening = true
+  loadState.value = 'loading'
+  reconnecting.value = false
+  try {
+    for (let attempt = 0; ; attempt++) {
+      if (await loadOnce()) {
+        loadState.value = 'ready'
+        break
+      }
+      if (attempt === RETRY_S.length) {
+        loadState.value = 'failed'
+        break
+      }
+      reconnecting.value = true
+      await sleep(RETRY_S[attempt]! * 1000)
+    }
+  } finally {
+    opening = false
+  }
+  loadUsage()
+}
+
+// Back from another app or tab without a reload: catch up on what changed meanwhile (an answer
+// that finished, a run). A short glance away needs nothing.
+const AWAY_MS = 20_000
+let hiddenAt: number | null = null
+async function onVisibility() {
+  if (document.hidden) {
+    hiddenAt = Date.now()
+    return
+  }
+  const away = hiddenAt != null && Date.now() - hiddenAt >= AWAY_MS
+  hiddenAt = null
+  if (away) await catchUp()
+}
+// Safari's back-forward cache can also bring the page back as it was
+async function onPageShow(ev: PageTransitionEvent) {
+  if (ev.persisted) await catchUp()
+}
+async function catchUp() {
+  if (opening || sending.value) return // a load is running, or the chat reply will refresh it
+  if (loadState.value !== 'ready') return openStudio()
+  loadUsage()
+  const id = studyId.value
+  const ok =
+    (await loadStudies(true)) && (id == null || (await selectStudy(id, caseId.value, true)))
+  if (!ok) await openStudio()
+}
+
+// --- an answer still being written --------------------------------------------------------------
+// The server stores the question when it arrives and the reply when the turn ends
+// (backend/app/services/chat_service.py). If the page lost the chat request (a reload, or the
+// phone dropping the connection in the background), the study ends on a question with no reply.
+// While that question is recent, say the agent is working and re-read the messages until the
+// reply is there. Past the server's own request time limit no reply is coming.
+const REPLY_WAIT_MS = 330_000 // Cloud Run --timeout 300 s, and a little
+const REPLY_POLL_MS = 4000
+const waitingSince = ref<number | null>(null) // when the unanswered question was stored
+const replyMissing = ref(false)
+let replyTimer: number | undefined
+
+function storedAt(m: Message): number | null {
+  if (!m.create_time) return null
+  // SQLite drops the zone; the server stores UTC either way
+  const iso = /(Z|[+-]\d\d:?\d\d)$/.test(m.create_time) ? m.create_time : `${m.create_time}Z`
+  const t = Date.parse(iso)
+  return Number.isNaN(t) ? null : t
+}
+
+function followPendingQuestion() {
+  window.clearTimeout(replyTimer)
+  const last = messages.value.at(-1)
+  const since = !sending.value && last?.role === 'user' ? storedAt(last) : null
+  if (since == null) {
+    waitingSince.value = null
+    replyMissing.value = false
+    return
+  }
+  const left = since + REPLY_WAIT_MS - Date.now()
+  waitingSince.value = left > 0 ? since : null
+  replyMissing.value = left <= 0
+  if (left > 0) replyTimer = window.setTimeout(checkForReply, Math.min(REPLY_POLL_MS, left))
+}
+
+async function checkForReply() {
+  const id = studyId.value
+  if (id == null || sending.value) return
+  if (document.hidden) {
+    replyTimer = window.setTimeout(checkForReply, REPLY_POLL_MS)
+    return
+  }
+  const res = await listMessagesApi(id, true).catch(() => null)
+  if (studyId.value !== id || sending.value) return
+  if (res?.code === 200 && res.data.at(-1)?.role === 'assistant') {
+    // the reply is in: load it the way a finished chat request does (new cases, a new name)
+    loadUsage()
+    await loadStudies(true)
+    await selectStudy(id, null, true)
+    return
+  }
+  followPendingQuestion() // polls again, or gives up once the wait is over
 }
 
 // --- where you are survives a refresh: ?study=&case= in the URL, and the last view in the
@@ -753,6 +916,7 @@ watch(baselineFieldKey, () => {
 
 // --- actions -----------------------------------------------------------------------------------
 async function newStudy() {
+  if (loadState.value !== 'ready') return
   const res = await createStudyApi({ name: 'New study' })
   if (res.code !== 200) return
   await loadStudies()
@@ -764,6 +928,7 @@ async function newStudy() {
 // turn (name_study in backend/app/agent/agent.py).
 async function ensureStudy(): Promise<number | null> {
   if (studyId.value != null) return studyId.value
+  if (loadState.value !== 'ready') return null // the studies haven't loaded yet
   const res = await createStudyApi({ name: 'New study' })
   if (res.code !== 200) return null
   studyId.value = res.data.id
@@ -799,13 +964,17 @@ async function sendChat(text: string) {
     sending.value = false
     return
   }
+  waitingSince.value = null
+  replyMissing.value = false
   messages.value.push({ id: `pending-${Date.now()}`, role: 'user', kind: 'text', content: text })
   try {
     await chatApi(id, text)
   } finally {
     sending.value = false
     loadUsage()
-    await loadStudies() // the agent may have renamed the study
+    await loadStudies(true) // the agent may have renamed the study
+    // If the request was lost rather than answered, this shows the question still waiting and
+    // follows it (followPendingQuestion)
     await selectStudy(id)
   }
 }
@@ -847,15 +1016,18 @@ function onUserCommand(cmd: string) {
 }
 
 onMounted(async () => {
-  loadUsage()
   warmApi() // prepare the starter prompts' airfoils while the visitor reads the welcome
-  await loadStudies()
-  const view = savedView()
-  const id = studies.value.some((s) => s.id === view.study) ? view.study : studies.value.at(-1)?.id
-  if (id != null) await selectStudy(id, view.case)
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('pageshow', onPageShow)
   pollTimer = window.setInterval(poll, POLL_MS)
+  await openStudio()
 })
-onBeforeUnmount(() => window.clearInterval(pollTimer))
+onBeforeUnmount(() => {
+  window.clearInterval(pollTimer)
+  window.clearTimeout(replyTimer)
+  document.removeEventListener('visibilitychange', onVisibility)
+  window.removeEventListener('pageshow', onPageShow)
+})
 </script>
 
 <style scoped>
@@ -906,6 +1078,22 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 .crumbs i {
   color: var(--text-3);
   font-style: normal;
+}
+.load-note {
+  color: var(--text-3);
+}
+.load-note.bad {
+  color: var(--bad);
+}
+.linkish {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .right {
   margin-left: auto;

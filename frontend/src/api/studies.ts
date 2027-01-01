@@ -16,12 +16,13 @@ import type {
 type Config = AxiosRequestConfig & { quiet?: boolean }
 const call = <T>(config: Config) => request(config) as unknown as Promise<ApiResponse<T>>
 
-export const listStudiesApi = () => call<Study[]>({ url: '/api/studies', method: 'get' })
+export const listStudiesApi = (quiet = false) =>
+  call<Study[]>({ url: '/api/studies', method: 'get', quiet })
 export const createStudyApi = (data: { name: string; description?: string }) =>
   call<Study>({ url: '/api/studies', method: 'post', data })
 export const deleteStudyApi = (id: number) =>
   call<null>({ url: `/api/studies/${id}`, method: 'delete' })
-// `quiet` for background polling: a dropped poll shouldn't toast every few seconds
+// `quiet` for background polling and retries: a dropped request shouldn't toast every few seconds
 export const listCasesApi = (studyId: number, quiet = false) =>
   call<Case[]>({ url: `/api/studies/${studyId}/cases`, method: 'get', quiet })
 export const createCaseApi = (
@@ -30,8 +31,8 @@ export const createCaseApi = (
 ) => call<Case>({ url: `/api/studies/${studyId}/cases`, method: 'post', data })
 export const verifyCaseApi = (caseId: number, options?: VerifyOptions) =>
   call<Job>({ url: `/api/cases/${caseId}/verify`, method: 'post', data: options })
-export const listMessagesApi = (studyId: number) =>
-  call<Message[]>({ url: `/api/studies/${studyId}/messages`, method: 'get' })
+export const listMessagesApi = (studyId: number, quiet = false) =>
+  call<Message[]>({ url: `/api/studies/${studyId}/messages`, method: 'get', quiet })
 // The agent may call the LLM several times and the surrogate on new airfoils; a first answer on a
 // fresh server can pass two minutes. Wait as long as the server does (Cloud Run --timeout 300).
 export const chatApi = (studyId: number, message: string) =>

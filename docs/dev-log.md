@@ -2,6 +2,37 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · The Studio reloads reliably after a phone switches apps
+
+**Why**: on an iPhone, coming back from other apps showed the empty first-visit welcome, with no
+study and no message counter. A reload a few minutes later brought the study back. Safari had
+reloaded the page in the background, and the reload reached an API instance that had scaled to
+zero. The study-list request failed, nothing retried it, and the Studio showed the welcome as if
+the account had no studies.
+
+**Changed** (frontend only)
+- Opening the Studio retries the study list and the open study (waits of 2, 4, 8 and 15 s).
+  Meanwhile the top bar says "Loading…" or "Reconnecting…" and the agent panel says the same
+  instead of showing the welcome. Chat, Run surrogate and New study wait until loading is done.
+  After the last try the Studio says "Can't connect" and offers Try again.
+- Back on the page after 20 s or more away (`visibilitychange`, or `pageshow` from the
+  back-forward cache), the Studio re-reads the studies and the open study.
+- With no study in the URL or the last view, it opens the newest study, not the oldest
+  (`GET /api/studies` lists the newest first).
+- A study ending on a question with no reply, stored less than 330 s ago (the API's 300 s
+  timeout and a little), shows "Working" with the time since it was asked and re-reads the
+  messages every 4 s until the reply arrives. Past that it says no reply arrived. This covers a
+  page that reloaded or lost the chat request while the server was still answering.
+- FieldViewer handles WebGL context loss: three.js redraws once the context comes back. If the
+  page is showing and it hasn't come back after 3 s, the Studio remounts the viewer on a new canvas.
+
+**Checked**: `npm run type-check`, `npm run build`, Prettier. Playwright at iPhone 13 size against
+a mocked API: a study list that fails twice then loads, one that never loads (5 tries, then
+Try again), an unanswered recent question whose reply arrives, an old unanswered one, a 5 s versus
+30 s absence, and WebGL context loss with and without a restore (`WEBGL_lose_context`).
+
+**Not verified**: whether Cloud Run finishes a chat turn after the browser drops the request. If
+it doesn't, the Studio shows "No reply arrived" after the wait instead of the answer.
 ## 2027-01-01 · One trust verdict, no separate drag flag
 
 **Changed** (decision 0029)
