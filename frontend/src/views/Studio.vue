@@ -161,10 +161,14 @@
           </p>
         </div>
         <div v-if="!selected" class="overlay notice">
-          <div class="eyebrow">Empty viewport</div>
+          <div class="eyebrow">Nothing here yet</div>
           <p>
-            Pick a case on the left, ask the agent, or run the surrogate from the parameter panel.
+            Ask the agent for a prediction, or set an airfoil in the parameter panel and run the
+            surrogate. Results show here.
           </p>
+          <button v-if="compact || !layout.rightOpen" class="btn primary start" @click="openAgent">
+            Ask the agent
+          </button>
         </div>
 
         <div v-if="field?.has(quantity)" class="overlay legend">
@@ -225,7 +229,7 @@
         />
         <div class="panel params-panel">
           <div class="panel-head"><span class="eyebrow">Parameters</span></div>
-          <ParameterPanel :source="selected" :disabled="!studyId" :busy="running" @run="runCase" />
+          <ParameterPanel :source="selected" :busy="running" @run="runCase" />
         </div>
         <div class="panel charts">
           <div class="panel-head">
@@ -332,8 +336,10 @@
       :sending="sending"
       :agent-model="agentModel"
       :fixed="compact"
+      :guest="isGuest"
+      :messages-left="messagesLeft"
       @send="sendChat"
-      @new-chat="newStudy"
+      @new-study="newStudy"
       @select-case="pickCase"
       @hide="layout.rightOpen = false"
     />
@@ -394,6 +400,7 @@ import {
   chatApi,
   createCaseApi,
   createStudyApi,
+  warmApi,
   getConvergenceApi,
   getFieldApi,
   listCasesApi,
@@ -426,6 +433,11 @@ const usage = ref<{
   chat_limit_per_day: number | null
   contact: string
 } | null>(null)
+const messagesLeft = computed(() =>
+  usage.value?.chat_limit_per_day != null
+    ? Math.max(0, usage.value.chat_limit_per_day - usage.value.chat_used_today)
+    : null
+)
 const isGuest = computed(() => (usage.value?.role ?? userInfo.value?.role) === 'guest')
 // Why this account can't start OpenFOAM runs (guests, or a deployment without the solver)
 const cfdLocked = computed(() => {
@@ -735,28 +747,54 @@ async function newStudy() {
   await selectStudy(res.data.id)
 }
 
+// The open study, or a new one when none is open: a first visit can go straight to asking the
+// agent or running the surrogate. The agent renames a study still called 'New study' on its first
+// turn (name_study in backend/app/agent/agent.py).
+async function ensureStudy(): Promise<number | null> {
+  if (studyId.value != null) return studyId.value
+  const res = await createStudyApi({ name: 'New study' })
+  if (res.code !== 200) return null
+  studyId.value = res.data.id
+  cases.value = []
+  messages.value = []
+  await loadStudies()
+  rememberView()
+  return res.data.id
+}
+
+function openAgent() {
+  if (compact.value) show('agent')
+  else layout.rightOpen = true
+}
+
 async function runCase(data: { airfoil: string; aoa_deg: number; u_inf: number }) {
-  if (!studyId.value) return
   running.value = true
   try {
-    const res = await createCaseApi(studyId.value, data)
-    if (res.code === 200) await selectStudy(studyId.value, res.data.id)
+    const id = await ensureStudy()
+    if (id == null) return
+    const res = await createCaseApi(id, data)
+    if (res.code === 200) await selectStudy(id, res.data.id)
   } finally {
     running.value = false
   }
 }
 
 async function sendChat(text: string) {
-  if (!studyId.value) return
+  if (sending.value) return
   sending.value = true
+  const id = await ensureStudy()
+  if (id == null) {
+    sending.value = false
+    return
+  }
   messages.value.push({ id: `pending-${Date.now()}`, role: 'user', kind: 'text', content: text })
   try {
-    await chatApi(studyId.value, text)
+    await chatApi(id, text)
   } finally {
     sending.value = false
     loadUsage()
     await loadStudies() // the agent may have renamed the study
-    await selectStudy(studyId.value)
+    await selectStudy(id)
   }
 }
 
@@ -785,6 +823,7 @@ function onUserCommand(cmd: string) {
 
 onMounted(async () => {
   loadUsage()
+  warmApi() // prepare the starter prompts' airfoils while the visitor reads the welcome
   await loadStudies()
   const view = savedView()
   const id = studies.value.some((s) => s.id === view.study) ? view.study : studies.value.at(-1)?.id
@@ -1197,6 +1236,9 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   right: 8px;
   bottom: 8px;
   width: auto;
+}
+.notice .start {
+  margin-top: 8px;
 }
 .compact .notice {
   left: 8px;

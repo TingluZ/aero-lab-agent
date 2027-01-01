@@ -318,3 +318,14 @@ def test_database_url_accepts_the_hosts_plain_string(given, used):
 
 def test_health_checks_the_database(client):
     assert client.get("/health").json()["database"] == "ok"
+
+
+def test_warm_up_is_open_to_guests_and_uses_no_allowance(client):
+    """The Studio warms the surrogate for every visitor; that must not spend a guest's messages
+    or predictions. The thin-airfoil predictor has nothing to prepare, so no cost row either."""
+    guest = guest_headers(client)
+    res = client.post("/api/warm", headers=guest).json()
+    assert res["code"] == 200 and res["data"] == {"state": "ready", "prepared": 0}
+    usage = client.get("/api/user/usage", headers=guest).json()["data"]
+    assert usage["chat_used_today"] == 0
+    assert client.post("/api/warm").status_code == 401  # signed-in callers only

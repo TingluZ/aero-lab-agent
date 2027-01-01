@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # GNN predictions running at once in one process; more wait their turn. Each new airfoil
     # peaks at about 1.2 GB, so 2 keeps a 4 GB Cloud Run instance clear of its memory limit.
     PREDICT_AT_ONCE: int = 2
+    # Airfoils POST /api/warm prepares when the Studio opens, so the starter prompts shown to a
+    # new user answer in seconds on a fresh instance. Keep in step with AgentPanel.vue's prompts.
+    WARM_AIRFOILS: list[str] = ["NACA 2412", "NACA 4412", "NACA 0012"]
     # The GNN's files (model.pt, normaliser.npz, cases/): scripts/fetch_gnn_artifacts.py.
     GNN_ARTIFACT_DIR: Path = BASE_DIR / "artifacts" / "airfrans-gnn"
     # Predicted fields, one .npz per result, read by GET /api/cases/{id}/field.

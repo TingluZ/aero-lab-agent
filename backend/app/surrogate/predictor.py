@@ -60,6 +60,8 @@ class Predictor(Protocol):
 
     def predict(self, case: CaseInput) -> Prediction: ...
 
+    def warm(self, airfoils: list[str]) -> int: ...
+
 
 class ThinAirfoilPredictor:
     """Textbook estimate, valid only for attached flow at small angles (no stall).
@@ -70,6 +72,10 @@ class ThinAirfoilPredictor:
     """
 
     name = "thin-airfoil"
+
+    def warm(self, airfoils: list[str]) -> int:
+        """Nothing to prepare: each estimate is a formula."""
+        return 0
 
     def predict(self, case: CaseInput) -> Prediction:
         start = time.perf_counter()
@@ -225,6 +231,24 @@ class GnnPredictor:
         ]
         order = np.argsort(dist, kind="stable")
         return [templates[i] for i in order[: self.N_MEMBERS]]
+
+    def warm(self, airfoils: list[str]) -> int:
+        """Load the model and prepare each airfoil's meshes ahead of a request, so its first
+        prediction costs about 1.5 s instead of 20-30 s. Saves no field and no result. Returns
+        how many meshes were prepared now; 0 when they were all cached already."""
+        model, _, templates, _ = self._artifacts()
+        fresh = 0
+        for name in airfoils:
+            foil = parse_naca(name)
+            with self._slots():
+                for i, template in enumerate(self.members(foil, templates)):
+                    with self._lock:
+                        cached = (self.root, template.id, foil.params, foil.family) in self._cache
+                    self._prepared(
+                        template, foil, model.k_neighbors, grid=(i == 0), panel=model.panel_pressure
+                    )
+                    fresh += not cached
+        return fresh
 
     # --- prediction ---------------------------------------------------------------------------
     def predict(self, case: CaseInput, foil: NacaAirfoil | None = None) -> Prediction:

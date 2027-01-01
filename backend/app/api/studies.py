@@ -66,6 +66,13 @@ def create_case(
     return Response.success(data=_case_out(case))
 
 
+@router.post("/warm")
+def warm(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Get the surrogate ready for the starter prompts on this instance (no result is stored).
+    The Studio sends it without waiting for the answer."""
+    return Response.success(data=case_service.warm_surrogate(db, user))
+
+
 @router.get("/cases/{case_id}")
 def get_case(case_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return Response.success(data=_case_out(case_service.get_owned_case(db, user, case_id)))

@@ -2,6 +2,26 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · First visit: chat straight away, warm-up, visible wait
+
+**Changed** (decision 0028)
+- The chat box and Run surrogate work with no study open: the Studio creates "New study" on the
+  first message or run, and the agent names it as before. The agent panel's "New chat" button is
+  now "New study", matching the + in the studies rail.
+- The empty Agent panel shows a fixed welcome (what the agent does, the trust labels, a guest's
+  messages left) and three starter prompts that send on click. The empty viewport note has an
+  "Ask the agent" button when the agent panel is hidden or on phones.
+- `POST /api/warm` (`Predictor.warm`, `WARM_AIRFOILS`): the Studio sends it on open so a fresh
+  instance loads the GNN and prepares the starter airfoils before the first question. No result
+  or field is stored; no allowance is used; compute is recorded as a `warm` cost row.
+- Chat waits up to 300 s (was 120 s, shorter than a cold first answer). "Working" shows seconds
+  elapsed and, after 8 s, why a new airfoil takes longer.
+
+**Checked**: `pytest` (warm-up on the GNN fixture: prepares once, caches, writes no field, one
+cost row; guests can call it without spending messages), ruff, `npm run build`, type check;
+Playwright screenshots of a new guest on desktop and at 390 px (welcome, empty Flow with the
+button, a starter prompt creating the study, the timer with a delayed reply).
+
 ## 2026-12-31 · The Studio on phones
 
 **Changed** (decision 0027)

@@ -5,7 +5,14 @@
     <div class="head">
       <span class="eyebrow">Agent</span>
       <span class="tools">
-        <button class="btn ghost" :disabled="!studyId" @click="emit('new-chat')">New chat</button>
+        <button
+          class="btn ghost"
+          :disabled="!studyId"
+          title="Start a new study: its own cases and its own conversation"
+          @click="emit('new-study')"
+        >
+          New study
+        </button>
         <button
           v-if="!fixed"
           class="btn ghost"
@@ -18,9 +25,31 @@
       </span>
     </div>
     <div ref="scroller" class="scroll">
-      <div v-if="!messages.length" class="intro">
-        <p>Ask for a prediction or a comparison. For example:</p>
-        <button v-for="s in suggestions" :key="s" class="suggest" @click="draft = s">
+      <!-- Fixed text, not an LLM reply: instant, costs no message, and holds no numbers, so the
+           rule that every number shown comes from a stored result still holds. -->
+      <div v-if="!messages.length && !sending" class="intro">
+        <p class="hello">Hi, I'm the study agent.</p>
+        <p>
+          Ask me about a NACA 4-digit airfoil in plain words. I run a neural surrogate trained on
+          CFD data, check each answer against its training range and its own consistency, and mark
+          it <b class="ok">trusted</b>, <b class="warn">doubtful</b> or
+          <b class="bad">out of range</b>.
+          <template v-if="!guest">Doubtful cases can be checked with an OpenFOAM run.</template>
+        </p>
+        <p v-if="guest" class="note">
+          As a guest you get the surrogate<template v-if="messagesLeft != null">
+            and {{ messagesLeft }} message{{ messagesLeft === 1 ? '' : 's' }} left today</template
+          >. Just type below, no setup needed.
+        </p>
+        <p v-else class="note">Just type below, no setup needed.</p>
+        <p class="try">Try one:</p>
+        <button
+          v-for="s in suggestions"
+          :key="s"
+          class="suggest"
+          :disabled="messagesLeft === 0"
+          @click="emit('send', s)"
+        >
           {{ s }}
         </button>
       </div>
@@ -85,24 +114,26 @@
         </template>
       </div>
       <div v-if="sending" class="msg assistant">
-        <div class="working"><i /><i /><i /> Working</div>
+        <div class="working">
+          <i /><i /><i /> Working <span class="num elapsed">{{ elapsed }} s</span>
+        </div>
+        <p v-if="elapsed >= 8" class="wait-hint">
+          A new airfoil takes 20 to 30 s the first time while its mesh is prepared; another angle on
+          it takes about 2 s.
+        </p>
       </div>
     </div>
     <div class="composer">
       <textarea
         v-model="draft"
         rows="3"
-        :disabled="!studyId || sending"
-        :placeholder="studyId ? 'Ask the agent…  (Enter to send)' : 'Pick or create a study first'"
+        :disabled="sending"
+        placeholder="Ask the agent…  (Enter to send)"
         @keydown.enter.exact.prevent="send"
       />
       <div class="bar">
         <span class="chip num">{{ agentModel || 'agent' }}</span>
-        <button
-          class="btn primary send"
-          :disabled="!draft.trim() || sending || !studyId"
-          @click="send"
-        >
+        <button class="btn primary send" :disabled="!draft.trim() || sending" @click="send">
           ↑
         </button>
       </div>
@@ -111,7 +142,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { coeff, fmt } from '@/lib/trust'
 import type { Message, ToolStep } from '@/types/api'
 
@@ -121,20 +152,37 @@ const props = defineProps<{
   sending: boolean
   agentModel: string | null
   fixed?: boolean // no hide button (the phone layout, where it is a tab of its own)
+  guest?: boolean
+  messagesLeft?: number | null // today's chat allowance, when there is a limit
 }>()
 const emit = defineEmits<{
   send: [text: string]
-  'new-chat': []
+  'new-study': []
   'select-case': [id: number]
   hide: []
 }>()
 const draft = ref('')
 const scroller = ref<HTMLDivElement>()
+// Only airfoils in the backend's WARM_AIRFOILS (app/config.py), which the Studio prepares on open
+// (POST /api/warm), so a first question answers in seconds rather than a minute.
 const suggestions = [
-  'NACA 2412 from 0 to 10 degrees in steps of 2 at 50 m/s',
   'Compare NACA 2412 and 4412 at 4 degrees, Re 3 million',
-  'Which camber gives the best L/D at 6 degrees and 60 m/s?'
+  'NACA 2412 from 0 to 10 degrees in steps of 2 at 50 m/s',
+  'Can you trust NACA 0012 at 14 degrees and 40 m/s?'
 ]
+
+// seconds since the current question was sent, shown beside "Working"
+const elapsed = ref(0)
+let ticker = 0
+watch(
+  () => props.sending,
+  (on) => {
+    window.clearInterval(ticker)
+    elapsed.value = 0
+    if (on) ticker = window.setInterval(() => elapsed.value++, 1000)
+  }
+)
+onBeforeUnmount(() => window.clearInterval(ticker))
 
 const LABELS: Record<string, string> = {
   name_study: 'Named the study',
@@ -163,7 +211,7 @@ function argSummary(s: ToolStep): string {
 
 function send() {
   const text = draft.value.trim()
-  if (!text || props.sending || !props.studyId) return
+  if (!text || props.sending) return
   draft.value = ''
   emit('send', text)
 }
@@ -218,8 +266,51 @@ td.unverified {
   font: inherit;
   cursor: pointer;
 }
-.suggest:hover {
+.suggest:hover:not(:disabled) {
   border-color: var(--accent);
+}
+.suggest:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.intro p {
+  margin: 0;
+  line-height: 1.55;
+}
+.intro .hello {
+  color: var(--text);
+  font-weight: 500;
+}
+.intro .ok {
+  color: var(--ok);
+  font-weight: 500;
+}
+.intro .bad {
+  color: var(--bad);
+  font-weight: 500;
+}
+.intro .warn {
+  color: var(--warn);
+  font-weight: 500;
+}
+.intro .note {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.intro .try {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.elapsed {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.wait-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
 }
 .msg {
   margin-bottom: 18px;
