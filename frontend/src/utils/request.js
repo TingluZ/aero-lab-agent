@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { getToken, logout } from './auth'
+import { expireSession, getToken } from './auth'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 
@@ -12,7 +12,7 @@ const service = axios.create({
 service.interceptors.request.use(
   (config) => {
     const token = getToken()
-    if (token) {
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`
     }
 
@@ -25,12 +25,14 @@ service.interceptors.request.use(
 service.interceptors.response.use(
   (res) => {
     const data = res.data
+    // `probe` requests (checking a saved guest token) skip all of the handling below
+    if (res.config.probe) return data
     // `quiet` requests (e.g. a field that may not exist) handle their own failures
     if (data.code !== 200 && res.config.quiet) return Promise.reject(data)
     if (data.code !== 200) {
       ElMessage.error(data.message || 'Request failed')
       if (data.code === 401) {
-        logout()
+        expireSession()
         router.push('/login')
         return Promise.reject(data)
       }
@@ -38,11 +40,12 @@ service.interceptors.response.use(
     return data
   },
   (err) => {
+    if (err.config?.probe) return Promise.reject(err)
     if (err.response) {
       const httpCode = err.response.status
       if (httpCode === 401) {
         ElMessage.error('Login session has expired. Please log in again.')
-        logout()
+        expireSession()
         router.push('/login')
         return Promise.reject(err)
       } else if (!err.config?.quiet) {

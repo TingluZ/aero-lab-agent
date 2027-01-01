@@ -35,15 +35,25 @@
       </el-form>
       <template v-if="config?.guest_enabled">
         <div class="or"><span>or</span></div>
-        <div v-if="config.turnstile_site_key" ref="turnstileEl" class="turnstile" />
-        <el-button
-          class="guest"
-          size="large"
-          :loading="guestLoading"
-          :disabled="!!config.turnstile_site_key && !turnstileToken"
-          @click="tryAsGuest"
-          >Try as guest</el-button
-        >
+        <template v-if="savedGuest">
+          <el-button class="guest" size="large" :loading="guestLoading" @click="tryAsGuest"
+            >Continue guest session</el-button
+          >
+          <p class="note">
+            This browser has a guest session: its studies and today's message count carry on.
+          </p>
+        </template>
+        <template v-else>
+          <div v-if="config.turnstile_site_key" ref="turnstileEl" class="turnstile" />
+          <el-button
+            class="guest"
+            size="large"
+            :loading="guestLoading"
+            :disabled="!!config.turnstile_site_key && !turnstileToken"
+            @click="tryAsGuest"
+            >Try as guest</el-button
+          >
+        </template>
         <p class="note">
           Guests can send {{ config.guest_chat_per_day }} messages a day to the agent and its
           surrogate model; OpenFOAM runs need an account. Guest studies are private and deleted
@@ -66,6 +76,7 @@ import { nextTick, onMounted, reactive, ref } from 'vue'
 import { User, Lock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { authConfigApi, guestLoginApi, loginApi } from '@/api/auth'
+import { checkSavedGuest } from '@/utils/guest'
 import AuthShell from '@/components/auth/AuthShell.vue'
 import { useUser } from '@/utils/user'
 
@@ -105,26 +116,53 @@ function loadTurnstile() {
   })
 }
 
+// A guest session this browser can resume (decision 0030): shown as "Continue guest session"
+const savedGuest = ref(false)
+
+async function renderTurnstile() {
+  if (!config.value?.guest_enabled || !config.value.turnstile_site_key) return
+  await nextTick()
+  const turnstile = await loadTurnstile().catch(() => null)
+  if (!turnstile || !turnstileEl.value) return
+  turnstile.render(turnstileEl.value, {
+    sitekey: config.value.turnstile_site_key,
+    theme: 'dark',
+    callback: (token) => (turnstileToken.value = token),
+    'expired-callback': () => (turnstileToken.value = '')
+  })
+}
+
 onMounted(async () => {
   const res = await authConfigApi().catch(() => null)
   if (res?.code !== 200) return
   config.value = res.data
-  if (res.data.guest_enabled && res.data.turnstile_site_key) {
-    await nextTick()
-    const turnstile = await loadTurnstile().catch(() => null)
-    if (!turnstile || !turnstileEl.value) return
-    turnstile.render(turnstileEl.value, {
-      sitekey: res.data.turnstile_site_key,
-      theme: 'dark',
-      callback: (token) => (turnstileToken.value = token),
-      'expired-callback': () => (turnstileToken.value = '')
-    })
-  }
+  if (!res.data.guest_enabled) return
+  // 'unknown' (no answer) still offers to continue; the click checks again
+  const { state } = await checkSavedGuest()
+  savedGuest.value = state === 'ok' || state === 'unknown'
+  if (!savedGuest.value) await renderTurnstile()
 })
 
 const tryAsGuest = async () => {
   guestLoading.value = true
   try {
+    if (savedGuest.value) {
+      const saved = await checkSavedGuest()
+      if (saved.state === 'ok') {
+        saveLoginData({ token: saved.token, user: saved.user })
+        await router.push('/studio')
+        return
+      }
+      if (saved.state === 'unknown') {
+        ElMessage.error("Can't reach the server right now. Please try again.")
+        return
+      }
+      // the saved guest has expired: start a new one, which needs the bot check
+      savedGuest.value = false
+      ElMessage.info('That guest session has expired. Start a new one below.')
+      await renderTurnstile()
+      if (config.value.turnstile_site_key) return
+    }
     const res = await guestLoginApi({ turnstile_token: turnstileToken.value || null })
     if (res.code === 200) {
       saveLoginData(res.data)

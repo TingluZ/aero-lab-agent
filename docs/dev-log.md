@@ -2,6 +2,24 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · Guest sessions survive logging out
+
+**Changed**
+- Logging out as a guest deleted the guest's token, and "Try as guest" always makes a new account,
+  so the guest's studies became unreachable and the daily message count started again at 10/10.
+  The browser now keeps the guest's token as `guestToken`, and the sign-in page offers
+  "Continue guest session", which resumes the same guest: same studies, same count, no bot check
+  (decision 0030). An expired or deleted guest is forgotten and "Try as guest" works as before.
+- Logging out as a guest asks "Keep my studies" or "Delete my studies" (for shared computers).
+  Signing in with an account in between leaves the saved guest alone.
+- Frontend only; the API needs no redeploy.
+
+**Checked**: `npm run build`, type check, Prettier. Playwright against a local API (SQLite, thin
+predictor): guest creates a study, logs out keeping it, "Continue guest session" returns the same
+account and study; an account sign-in and logout in between still resumes the same guest;
+"Delete my studies" leaves the same guest with no studies; a bad saved token falls back to
+"Try as guest" and is removed.
+
 ## 2027-01-01 · New study button during a reconnect
 
 **Changed**

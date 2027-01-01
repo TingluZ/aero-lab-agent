@@ -1,12 +1,13 @@
 // only for page setup
 import { ref } from 'vue'
-import { getUserInfo, setToken, setUserInfo } from './auth'
+import { getUserInfo, setGuestToken, setToken, setUserInfo } from './auth'
 
 const userInfo = ref(getUserInfo()) // Responsive Object, can update the latest value at any time
 
 export function useUser() {
   function saveLoginData(data) {
     setToken(data.token)
+    if (data.user?.role === 'guest') setGuestToken(data.token)
     setUserInfo(data.user)
     userInfo.value = data.user
   }

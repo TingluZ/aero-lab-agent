@@ -156,7 +156,8 @@ The model is the `AGENT_MODEL` setting, e.g. `openai:gpt-6-luna` or
 
 For a public deployment (decision 0023), visitors can **try as guest**: an anonymous account
 that can use the surrogate and the chat within daily limits, sees only its own studies and is
-deleted after 7 days. Accounts created by an admin can also queue OpenFOAM runs, within their
+deleted after 7 days. The same browser resumes that guest after logging out, with its studies
+and daily count (decision 0030). Accounts created by an admin can also queue OpenFOAM runs, within their
 own limits. An optional Cloudflare Turnstile check guards guest sign-in. Every chat turn,
 prediction and solver run is stored with an estimated cost; admins see the month's spend under
 **Costs**, and the demo pauses for everyone but admins once it reaches the monthly budget
@@ -216,7 +217,7 @@ aero-lab-agent/
 │       ├── lib/               NACA geometry, field decoding, colour maps, CFD run helpers
 │       └── api/               API clients
 ├── docs/
-│   ├── decisions/             Why each technical choice was made (0001 to 0029)
+│   ├── decisions/             Why each technical choice was made (0001 to 0030)
 │   ├── validation/            Accuracy reports against CFD, with raw rows
 │   ├── deploy.md              Hosting on Cloud Run, Supabase and Vercel
 │   └── dev-log.md             What changed each session
