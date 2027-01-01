@@ -949,8 +949,14 @@ async function runCase(data: { airfoil: string; aoa_deg: number; u_inf: number }
   try {
     const id = await ensureStudy()
     if (id == null) return
-    const res = await createCaseApi(id, data)
-    if (res.code === 200) await selectStudy(id, res.data.id)
+    try {
+      const res = await createCaseApi(id, data)
+      if (res.code === 200) await selectStudy(id, res.data.id)
+    } catch {
+      // The request dropped (timeout, phone switched apps) but the server may still have saved
+      // the case: reload the study so it shows up instead of only an error.
+      await selectStudy(id, null, true)
+    }
   } finally {
     running.value = false
   }

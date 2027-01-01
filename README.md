@@ -164,7 +164,7 @@ prediction and solver run is stored with an estimated cost; admins see the month
 
 ## Evals
 
-36 prompts that check parsing, asking back, comparisons, grounding and trust verdicts
+38 prompts that check parsing, asking back, comparisons, grounding and trust verdicts
 (`backend/evals/cases.yaml`, decision 0008). CI runs them with a scripted model; run them
 against real models with API keys:
 
@@ -216,7 +216,7 @@ aero-lab-agent/
 │       ├── lib/               NACA geometry, field decoding, colour maps, CFD run helpers
 │       └── api/               API clients
 ├── docs/
-│   ├── decisions/             Why each technical choice was made (0001 to 0027)
+│   ├── decisions/             Why each technical choice was made (0001 to 0029)
 │   ├── validation/            Accuracy reports against CFD, with raw rows
 │   ├── deploy.md              Hosting on Cloud Run, Supabase and Vercel
 │   └── dev-log.md             What changed each session
@@ -230,3 +230,9 @@ aero-lab-agent/
 The login, user and upload scaffold started from a tutorial project
 ([lab-agent](https://github.com/TingluZ/lab-agent)); see `docs/decisions/0001`.
 Training-range constants follow AirfRANS (Bonnet et al., 2022).
+
+## License
+
+The code is under the [MIT License](LICENSE). The AirfRANS dataset is published under the Open
+Database License (ODbL). The surrogate was trained on it; its weights are fetched from Hugging
+Face (`backend/scripts/fetch_gnn_artifacts.py`) and are not stored in this repository.

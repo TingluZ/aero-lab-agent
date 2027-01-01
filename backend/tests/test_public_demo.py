@@ -124,6 +124,23 @@ def test_expired_guests_are_purged_with_their_studies(db):
     assert db.query(UsageEvent).filter(UsageEvent.kind == "chat").count() == 1  # counts kept
 
 
+def test_guest_cannot_fill_the_database_with_studies(client, auth, monkeypatch):
+    guest = guest_headers(client)
+    long = {"name": "s", "description": "x" * 501}
+    assert client.post("/api/studies", json=long, headers=guest).status_code == 422
+    study = client.post("/api/studies", json={"name": "s"}, headers=guest).json()["data"]
+    res = client.put(f"/api/studies/{study['id']}", json={"description": "x" * 501}, headers=guest)
+    assert res.status_code == 422
+
+    monkeypatch.setattr(settings, "GUEST_STUDIES_MAX", 2)
+    assert client.post("/api/studies", json={"name": "s2"}, headers=guest).json()["code"] == 200
+    res = client.post("/api/studies", json={"name": "s3"}, headers=guest).json()
+    assert res["code"] == 429 and "Delete one" in res["message"]
+    # accounts are not capped
+    for name in ("a", "b", "c"):
+        assert client.post("/api/studies", json={"name": name}, headers=auth).json()["code"] == 200
+
+
 # --- daily limits ------------------------------------------------------------------------------
 
 

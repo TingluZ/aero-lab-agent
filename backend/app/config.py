@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     GUEST_CHAT_POOL_PER_DAY: int = 300  # all guests together: the real budget guard
     GUEST_PREDICTIONS_PER_DAY: int = 40  # new surrogate cases per guest (chat or API)
     GUEST_SIGNUPS_PER_IP_PER_DAY: int = 5
+    GUEST_STUDIES_MAX: int = 20  # studies a guest can keep at once, so no one fills the database
     MEMBER_CHAT_PER_DAY: int = 100
     # False where no solver worker runs (the first cloud deployment): nobody can queue a run,
     # so no job waits forever in "queued".

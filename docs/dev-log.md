@@ -2,6 +2,33 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · Fixes from the audit before sharing the demo
+
+**Why**: a read-only audit before sharing the demo publicly found one way to break it for
+everyone and a few rough edges for first-time visitors.
+
+**Changed**
+- Study descriptions are capped at 500 characters (they had no limit, so a guest could store
+  megabytes per request and fill the free 500 MB database). A guest can keep at most
+  `GUEST_STUDIES_MAX` (20) studies at once; accounts are not capped.
+- Run surrogate waits up to 300 s, like chat (it used axios's 30 s default, while a new airfoil on
+  a fresh server can take two minutes). If the request still drops, the Studio reloads the study
+  so the case appears once the server has saved it. A timeout now says the server took too long
+  instead of "Internet error".
+- Link previews: description, Open Graph and Twitter tags in `frontend/index.html`, with a
+  1200x630 Studio image (`frontend/public/og-image.png`).
+- MIT `LICENSE`, and a README note on the AirfRANS dataset's ODbL licence.
+- Docs: decision range 0001 to 0029, 38 eval prompts, the deploy guide's intro (guests and
+  OpenFOAM start off and are turned on in steps 9 and 10), the agent's welcome says 4- or 5-digit
+  airfoils. Leftover scaffold comments translated.
+
+**Checked**: `pytest` 225 passed, 1 skipped (new `test_guest_cannot_fill_the_database_with_studies`),
+ruff check and format, Prettier, `npm run build` (og-image.png copied to `dist/`).
+
+**Next**: the audit's other "fix soon" items (token cap per chat turn, prediction usage recorded
+before predicting, retry on the sign-in page's config call, CORS on 500 errors, per-network guest
+limits); check the preview with LinkedIn's Post Inspector after the Vercel deploy.
+
 ## 2027-01-01 · The Studio reloads reliably after a phone switches apps
 
 **Why**: on an iPhone, coming back from other apps showed the empty first-visit welcome, with no
