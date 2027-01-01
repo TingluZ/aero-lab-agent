@@ -1229,10 +1229,24 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 .compact .charts {
   flex: 1 0 340px;
 }
+/* Flow on a phone: toolbar, case header and coefficients in a column above the field, so the
+   field gets only the space under them and nothing floats over anything else */
+.compact .viewport {
+  display: flex;
+  flex-direction: column;
+}
+.compact .viewport > .overlay:not(.legend):not(.notice) {
+  position: static;
+}
+.compact .viewport > :deep(.viewer) {
+  position: relative;
+  order: 4;
+  flex: 1;
+  min-height: 0;
+}
 .compact .toolbar {
-  left: 8px;
-  right: 8px;
-  top: 8px;
+  order: 1;
+  margin: 8px 8px 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1240,23 +1254,51 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   flex: none;
 }
 .compact .top-left {
-  top: 52px;
-  left: 10px;
-  max-width: 42%; /* beside the coefficients, not under them */
+  order: 2;
+  margin: 10px 10px 0;
 }
 .compact .case-title {
   font-size: 14px;
 }
+.compact .case-tags {
+  width: auto;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.compact .case-tags :deep(.badge) {
+  white-space: normal; /* a long trust reason wraps instead of running off the screen */
+}
+/* the three coefficients side by side, each with its change against the base under it */
 .compact .coeff {
-  top: 52px;
-  right: 8px;
-  bottom: auto;
+  order: 3;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 8px;
+  margin: 8px 8px 0;
   min-width: 0;
-  padding: 6px 9px;
+  padding: 6px 10px;
+}
+.compact .coeff .eyebrow {
+  display: none;
 }
 .compact .coeff-row {
-  font-size: 12px;
-  margin-top: 2px;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  row-gap: 0;
+  margin-top: 0;
+  font-size: 13px;
+}
+.compact .coeff-row .k {
+  width: auto;
+}
+.compact .coeff-row .d {
+  flex-basis: 100%;
+  margin-left: 0;
+  font-size: 11px;
+}
+.compact .base-name {
+  grid-column: 1 / -1;
+  margin-top: 4px;
 }
 .compact .legend {
   left: 8px;
