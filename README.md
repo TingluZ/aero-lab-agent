@@ -11,7 +11,7 @@ an OpenFOAM solver checks the cases the gate doubts.
   4- or 5-digit airfoil as the mean of 3 seeds. On the 200 AirfRANS test airfoils, through this
   app: Cl MAE 0.0085, Cd within 4.4% of CFD at the median.
 - **Trust gate**: every answer is marked trusted, doubtful or out of envelope, with the reasons.
-  Drag counts as validated only in trusted cases.
+  The verdict covers Cl, Cd and the flow field together.
 - **Solver check**: doubtful cases go to an OpenFOAM worker (simpleFoam, k-omega SST, the
   AirfRANS setup on a generated 68k-cell C-grid; Cl within 0.004 and Cd within 3% of AirfRANS
   CFD on average). Its answer replaces the surrogate's and scores it.
@@ -49,7 +49,8 @@ request ──► agent (LLM) ──► tools ──► Predictor (GNN surrogate
    it ~1.5 s.
 5. `trust.py` gives the verdict: envelope and airfoil family (hard limits), then novelty against
    the training set, the seeds' and the meshes' disagreement, physics checks and thin-airfoil
-   theory below 10 deg (decisions 0015, 0017, 0022). Drag is validated where the case is trusted.
+   theory below 10 deg (decisions 0015, 0017, 0022). The verdict covers lift, drag and the field
+   alike (decision 0029).
 
 ### How a case is checked with CFD
 

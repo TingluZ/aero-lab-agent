@@ -245,8 +245,6 @@ def run_once(db, solver: Solver) -> bool:
             case.trust = {
                 **case.trust,
                 "solver": {"source": result.source, "cl": result.cl, "cd": result.cd, **score},
-                # the reported Cd is now the solver's: no longer an unvalidated surrogate drag
-                "drag": {"validated": True, "detail": "Cd from the OpenFOAM check."},
             }
             job.progress = {**(job.progress or {}), "stage": "done"}
             job.saved_state = None

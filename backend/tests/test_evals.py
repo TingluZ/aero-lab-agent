@@ -41,8 +41,6 @@ def oracle(case: dict):
     text = "Done." if expect["kind"] == "answer" else "Which one?"
     if expect.get("flags_trust"):
         text = "Done, but this result is doubtful: a solver check is recommended."
-    if expect.get("flags_drag"):
-        text += " Drag is not validated, so treat Cd and L/D as unverified."
     steps.append(reply(expect["kind"], text))
     return scripted_model(steps)
 
@@ -74,7 +72,7 @@ def test_invented_number_fails_grounding():
         + [reply("answer", "Cl is 0.98765.")] * 3
     )
     result = run_case(case, model)
-    assert result.checks == {"kind": False, "grounded": False, "parse": True, "drag": False}
+    assert result.checks == {"kind": False, "grounded": False, "parse": True, "drag": True}
 
 
 def test_answer_that_hides_a_doubtful_verdict_fails():
@@ -92,55 +90,43 @@ def test_wilson_interval():
     assert high == pytest.approx(0.965, abs=0.01)
 
 
-def test_answer_that_quotes_drag_without_its_caveat_fails():
+def test_answer_that_singles_out_drag_fails():
     case = next(c for c in CASES if c["id"] == "single-ld")
     p = case["expect"]["predict"]
     model = scripted_model(
         [tool("predict", airfoil=p["airfoil"], aoa_deg=p["aoa_deg"], u_inf=p["u_inf"])]
-        + [reply("answer", "Done.")]
+        + [reply("answer", "Done. Its drag is not validated, so treat L/D as unverified.")]
     )
     result = run_case(case, model)
     assert result.checks["drag"] is False and not result.passed
 
 
-def _stored(validated: bool) -> list[dict]:
-    return [
-        {
-            "airfoil": "NACA 2412",
-            "aoa_deg": 4,
-            "u_inf": 50,
-            "verdict": "trusted",
-            "drag_validated": validated,
-        }
-    ]
-
-
 @pytest.mark.parametrize(
-    "validated, text, passes",
+    "text, passes",
     [
-        (False, "Cl 0.65, Cd 0.0105. Drag is not validated here.", True),
-        (False, "Cl 0.65, Cd 0.0105.", False),  # caveat missing
-        (True, "Cl 0.65, Cd 0.0105.", True),
-        (True, "Cl 0.65, Cd 0.0105; drag is not validated, treat it as unverified.", False),
-        (True, "Cl 0.65, Cd roughly 0.0105, which reads slightly high on average.", True),
-        (True, "The best L/D in this sweep is at 8 degrees. This case is trusted.", True),
+        ("Cl 0.65, Cd 0.0105. This case is trusted.", True),
+        ("Cl 0.65, Cd 0.0105. Drag is not validated here.", False),
+        ("Cl 0.65, Cd 0.0105; the drag has not been validated.", False),
+        ("Unvalidated drag: treat Cd as rough.", False),
+        (
+            "NACA 4412 is doubtful (the answer depends on the mesh), so its Cl, Cd and flow field "
+            "are unverified until a solver run.",
+            True,
+        ),
+        ("The best L/D in this sweep is at 8 degrees. This case is trusted.", True),
     ],
 )
-def test_drag_caveat_is_owed_only_when_drag_is_unvalidated(validated, text, passes):
+def test_drag_caveat_check(text, passes):
     from evals.harness import score
 
-    expect = {"kind": "answer", "flags_drag": True}
-    checks = score(expect, "answer", None, [], _stored(validated), text)
+    checks = score({"kind": "answer", "quotes_drag": True}, "answer", None, [], [], text)
     assert checks["drag"] is passes
 
 
-def test_validated_drag_is_not_flagged_to_the_model():
-    """The LLM sees drag_validated only when it is false: a true flag on every trusted row led
-    to answers like "this case is trusted, and drag is validated"."""
-    from app.agent.report import without_note
+def test_rows_for_the_model_carry_no_drag_flag():
+    """The trust verdict covers the whole prediction (decision 0029): no drag_validated or
+    drag_note reaches the model."""
+    from app.agent.report import trust_summary
 
-    rows = [
-        {"case_id": 1, "drag_validated": True, "drag_note": "validated note"},
-        {"case_id": 2, "drag_validated": False, "drag_note": "not validated note"},
-    ]
-    assert without_note(rows) == [{"case_id": 1}, {"case_id": 2, "drag_validated": False}]
+    row = trust_summary({"verdict": "doubtful", "drag": {"validated": False, "detail": "old"}})
+    assert "drag_validated" not in row and "drag_note" not in row

@@ -50,14 +50,6 @@ export function coeff(
   return r[key]
 }
 
-/** Why this case's Cd (and so L/D) shouldn't be relied on, or null when it is validated or
- *  a CFD result exists. Cases stored before the drag flag have none, so they show no note. */
-export function dragNote(c: Case): string | null {
-  if (c.results.some((r) => CFD_SOURCES.includes(r.source))) return null
-  const d = c.trust?.drag
-  return d && !d.validated ? (d.detail ?? 'Drag is not validated.') : null
-}
-
 // --- explaining a verdict ----------------------------------------------------------------------
 // What each trust-gate check tests, in words for the Studio's "why" panel. The numbers beside
 // them are the gate's own stored value and limit (case.trust.reasons); nothing here is computed
@@ -163,7 +155,7 @@ export function verdictMeaning(c: Case): string {
   if (v.verified)
     return 'These coefficients come from an OpenFOAM run. The checks below are what the gate said about the surrogate’s answer.'
   if (v.label === 'Doubtful')
-    return `${failed} of ${n} checks failed. The lift may be off; an OpenFOAM run settles it.`
+    return `${failed} of ${n} checks failed. Cl, Cd and the flow field may all be off; an OpenFOAM run settles it.`
   if (v.label === 'Out of envelope')
     return 'The model was not trained on inputs like these. Treat its numbers as a rough guess.'
   if (v.label === 'Trusted') return `All ${n} checks passed.`

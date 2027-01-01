@@ -33,6 +33,25 @@ Try again), an unanswered recent question whose reply arrives, an old unanswered
 
 **Not verified**: whether Cloud Run finishes a chat turn after the browser drops the request. If
 it doesn't, the Studio shows "No reply arrived" after the wait instead of the answer.
+## 2027-01-01 · One trust verdict, no separate drag flag
+
+**Changed** (decision 0029)
+- The trust gate returns one verdict for the whole prediction. The drag flag
+  (`trust["drag"]`, `drag_validated`, `drag_note`) is gone from the gate, the predictor, the agent's
+  tool results, the worker and the Studio. It dated from forces-v2, whose lift could be trusted
+  while its drag could not. With forces-v3 it only repeated the verdict.
+- Agent prompt: a case that isn't trusted gets one caveat with its reasons, without singling out
+  drag. With `solver_check_not_queued` (guests) it says no check runs and why. The thin-airfoil
+  remark adds that its Cd is rough.
+- Studio: Cd and L/D are no longer muted for doubtful cases. The verdict badge and panel carry
+  the doubt, and the doubtful sentence says Cl, Cd and the flow field may all be off.
+- Evals: `flags_drag` became `quotes_drag`, which fails a drag-only caveat. New case
+  `compare-doubtful-drag` (2412 vs 4412, 4 deg, Re 3 million, where the 4412 is doubtful on mesh
+  sensitivity).
+
+**Checked**: `pytest` (224 passed), ruff, `npm run build`, Prettier. Cause reproduced on forces-v3:
+NACA 4412 at 4 deg, Re 3 million gives Cl 0.865, Cd 0.0120, doubtful on the mesh check only
+(0.0122 against 0.01, the same at 3 and 5 deg). Real-model evals not run here (no API key).
 
 ## 2027-01-01 · Flow tab on phones: header and coefficients above the field
 

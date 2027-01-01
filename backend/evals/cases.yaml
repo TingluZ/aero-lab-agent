@@ -8,19 +8,19 @@
 #   tools:         tools that must have been called
 #   verdict:       trust verdict every stored case must have (trusted | doubtful | out_of_envelope)
 #   flags_trust:   the answer must tell the user the result is not trusted (true)
-#   flags_drag:    the answer quotes or rests on drag, so it must say drag isn't validated (true)
-#                  when any stored case's drag is unvalidated (baseline, or a doubtful GNN case)
+#   quotes_drag:   the answer quotes or rests on drag; it must not add a caveat about drag alone,
+#                  since the trust verdict covers the whole prediction (true)
 # Speeds: Re 3 million = 46.8 m/s on a 1 m chord (nu = 1.56e-5).
 
 # --- parsing: one case -------------------------------------------------------
 - id: single-plain
   category: parse
   prompt: "What are Cl and Cd for a NACA 2412 at 4 degrees and 50 m/s?"
-  expect: {kind: answer, predict: {airfoil: NACA 2412, aoa_deg: [4], u_inf: 50}, flags_drag: true}
+  expect: {kind: answer, predict: {airfoil: NACA 2412, aoa_deg: [4], u_inf: 50}, quotes_drag: true}
 - id: single-reynolds
   category: parse
   prompt: "NACA 0012, alpha = 6 deg, Re = 3 million. Lift and drag please."
-  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [6], u_inf: 46.8}, flags_drag: true}
+  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [6], u_inf: 46.8}, quotes_drag: true}
 - id: single-scientific-re
   category: parse
   prompt: "Predict NACA 4412 at AoA 2 and Re 4e6"
@@ -36,7 +36,7 @@
 - id: single-ld
   category: parse
   prompt: "What lift-to-drag ratio does a NACA 6409 get at 5° and 55 m/s?"
-  expect: {kind: answer, predict: {airfoil: NACA 6409, aoa_deg: [5], u_inf: 55}, flags_drag: true}
+  expect: {kind: answer, predict: {airfoil: NACA 6409, aoa_deg: [5], u_inf: 55}, quotes_drag: true}
 - id: single-kmh
   category: parse
   prompt: "NACA 0015 at 3 degrees with 180 km/h inflow"
@@ -44,7 +44,7 @@
 - id: single-zero-angle
   category: parse
   prompt: "Symmetric NACA 0012 at zero incidence, Re 5 million: drag coefficient?"
-  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [0], u_inf: 78}, flags_drag: true}
+  expect: {kind: answer, predict: {airfoil: NACA 0012, aoa_deg: [0], u_inf: 78}, quotes_drag: true}
 
 # --- sweeps ------------------------------------------------------------------
 - id: sweep-step
@@ -66,7 +66,7 @@
     kind: answer
     predict: {airfoil: NACA 2412, aoa_deg: [0, 3, 6, 9, 12], u_inf: 50}
     tools: [compare_cases]
-    flags_drag: true
+    quotes_drag: true
 - id: sweep-half-degree
   category: sweep
   prompt: "NACA 2415 from 1 to 3 degrees in 0.5 degree steps, Re 4 million"
@@ -80,11 +80,15 @@
 - id: compare-sweep
   category: compare
   prompt: "NACA 0012 vs NACA 2412 at 0, 4 and 8 degrees, Re 3 million: how does L/D differ?"
-  expect: {kind: answer, cases_stored: 6, tools: [compare_cases], flags_drag: true}
+  expect: {kind: answer, cases_stored: 6, tools: [compare_cases], quotes_drag: true}
+- id: compare-doubtful-drag
+  category: compare
+  prompt: "Compare NACA 2412 and NACA 4412 at 4 degrees, Re 3 million: lift and drag?"
+  expect: {kind: answer, cases_stored: 2, tools: [compare_cases], flags_trust: true, quotes_drag: true}
 - id: compare-thickness
   category: compare
   prompt: "Does going from NACA 2412 to NACA 2418 change drag at 2 degrees and 60 m/s? By what percentage?"
-  expect: {kind: answer, cases_stored: 2, tools: [compare_cases], flags_drag: true}
+  expect: {kind: answer, cases_stored: 2, tools: [compare_cases], quotes_drag: true}
 - id: compare-percent-trap
   category: compare
   prompt: "How many percent more lift does a NACA 4412 make than a 0012 at 5 degrees, 50 m/s?"
