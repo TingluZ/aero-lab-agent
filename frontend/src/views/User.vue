@@ -42,6 +42,9 @@
         <el-table-column prop="email" label="Email" />
         <el-table-column prop="phone" label="Phone" />
         <el-table-column prop="role" label="Role" width="100"> </el-table-column>
+        <el-table-column label="Last active" width="150">
+          <template #default="{ row }">{{ when(row.last_seen) }}</template>
+        </el-table-column>
         <el-table-column prop="status" label="Status" width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'">
@@ -126,6 +129,7 @@
 import { createUserApi, getUserPageList, updateUserApi, deleteUserApi } from '@/api/user'
 import { ref, reactive, onMounted } from 'vue'
 import { apiAsset } from '@/utils/asset'
+import { when } from '@/utils/when'
 import { Search, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 

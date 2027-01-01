@@ -2,6 +2,20 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · Visitor count and last-active times
+
+**Changed**
+- Vercel Web Analytics on the frontend (`@vercel/analytics`, mounted in `App.vue`): page views,
+  visitors and referrers, no cookies, including people who open the link and leave (decision 0031).
+  It reports once Analytics is enabled in the Vercel project.
+- Costs page, "By user": First seen and Last active (first and last start, message, prediction or
+  run in the month). Users page: Last active (latest such action). Both from `usage_events`; no
+  migration. Times show in the viewer's time zone.
+
+**Checked**: pytest (costs and auth tests, a new one for the Users list), ruff, `npm ci` from the
+lockfile, `npm run build`, Prettier. Playwright against a local API (SQLite, thin predictor):
+both pages show the new columns; an account with no usage shows "–".
+
 ## 2027-01-01 · Guest sessions survive logging out
 
 **Changed**
