@@ -20,6 +20,15 @@ Newest first. One entry per working session: what changed, how it was checked, w
 **Checked**: `npm run build` (type check included), Prettier; Playwright at 1440 px and
 iPhone 14 with the thin-airfoil predictor and one case's stored trust block edited to a
 forces-v3-style doubtful verdict (mesh check failed): panel, sheet, and the prefilled question.
+## 2027-01-01 · Rounded numbers in the agent's answers
+
+**Changed** (decision 0007, update): tool results reach the model with floats rounded to 4
+significant figures, so answers read "Cl 1.343" instead of "Cl 1.34317566391271". Stored
+results and the answer table are unchanged; the grounding check allows both the full and the
+rounded values.
+
+**Checked**: 222 tests pass (2 new: the scripted model sees rounded values and its answer passes
+the check; `round_for_model` leaves ints and booleans alone), ruff.
 
 ## 2026-12-31 · The Studio on phones
 

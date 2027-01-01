@@ -18,7 +18,12 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 from sqlalchemy.orm import Session
 
-from app.agent.grounding import flatten_numbers, numbers_in, ungrounded_numbers
+from app.agent.grounding import (
+    flatten_numbers,
+    numbers_in,
+    round_for_model,
+    ungrounded_numbers,
+)
 from app.agent.report import case_row, compare, drag_notes, without_note
 from app.common.exceptions import BusinessException
 from app.config import settings
@@ -103,6 +108,14 @@ class AgentDeps:
     def allow(self, obj) -> None:
         self.allowed_numbers.update(flatten_numbers(obj))
 
+    def share(self, obj):
+        """What a tool returns to the model: `obj` with its floats rounded (round_for_model).
+        The full and the rounded values both become allowed numbers."""
+        shown = round_for_model(obj)
+        self.allow(obj)
+        self.allow(shown)
+        return shown
+
     def allow_text(self, text: str) -> None:
         self.allowed_numbers.update(value for _, value, _ in numbers_in(text))
 
@@ -152,8 +165,7 @@ def check_training_range(
         "cases": checks,
         "training_range": TRAINING_RANGE,
     }
-    ctx.deps.allow(out)
-    return out
+    return ctx.deps.share(out)
 
 
 def predict(
@@ -189,8 +201,7 @@ def predict(
             "angles_outside": outside,
             "training_range": TRAINING_RANGE,
         }
-        ctx.deps.allow(out)
-        return out
+        return ctx.deps.share(out)
 
     existing = {(c.airfoil, c.aoa_deg, c.u_inf): c for c in _study_cases(ctx.deps)}
     rows = []
@@ -209,8 +220,7 @@ def predict(
                 limit = exc.message  # a daily limit: report what was predicted before it
                 if not rows:
                     out = {"error": "limit_reached", "message": f"{limit} Tell the user."}
-                    ctx.deps.allow(out)
-                    return out
+                    return ctx.deps.share(out)
                 break
         rows.append(case_row(case))
     ctx.deps.touch([r["case_id"] for r in rows])
@@ -232,8 +242,7 @@ def predict(
         out["limit_reached"] = f"Only the angles listed were predicted: {limit}"
     if notes := drag_notes(rows):
         out["drag_note"] = notes
-    ctx.deps.allow(out)
-    return out
+    return ctx.deps.share(out)
 
 
 def _queue_solver_checks(deps: AgentDeps, rows: list[dict]) -> list[int]:
@@ -259,8 +268,7 @@ def list_cases(ctx: RunContext[AgentDeps]) -> dict:
     out = {"cases": without_note(rows)}
     if notes := drag_notes(rows):
         out["drag_note"] = notes
-    ctx.deps.allow(out)
-    return out
+    return ctx.deps.share(out)
 
 
 def compare_cases(ctx: RunContext[AgentDeps], case_ids: list[int]) -> dict:
@@ -273,8 +281,7 @@ def compare_cases(ctx: RunContext[AgentDeps], case_ids: list[int]) -> dict:
     rows = [case_row(by_id[i]) for i in case_ids]
     ctx.deps.touch(case_ids)
     out = {"cases": without_note(rows), **compare(rows)}
-    ctx.deps.allow(out)
-    return out
+    return ctx.deps.share(out)
 
 
 def _speed(u_inf: float | None, reynolds: float | None) -> float:
