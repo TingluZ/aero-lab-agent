@@ -40,6 +40,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   probe: [p: { x: number; y: number; value: number } | null]
   'update:station': [x: number]
+  'context-lost': [] // the WebGL context is gone and didn't come back: remount this viewer
 }>()
 
 const host = ref<HTMLDivElement>()
@@ -307,7 +308,32 @@ function onMove(ev: PointerEvent) {
 
 defineExpose({ resetView: applyMode })
 
+// iOS can take a page's WebGL context away while the page is in the background. three.js stops
+// drawing, and when the browser gives the context back it rebuilds its GPU state and the loop
+// below draws again (the field and colour table are kept in memory and re-uploaded). If the page
+// is showing and no context has come back after a few seconds, the parent remounts the viewer,
+// which starts on a new canvas.
+const RESTORE_WAIT_MS = 3000
+let contextLost = false
+let restoreTimer = 0
+function onContextLost() {
+  contextLost = true
+  armRemount()
+}
+function onContextRestored() {
+  contextLost = false
+  window.clearTimeout(restoreTimer)
+}
+function armRemount() {
+  window.clearTimeout(restoreTimer)
+  if (!contextLost || document.hidden) return // wait until the page shows again
+  restoreTimer = window.setTimeout(() => contextLost && emit('context-lost'), RESTORE_WAIT_MS)
+}
+
 onMounted(() => {
+  canvas.value!.addEventListener('webglcontextlost', onContextLost)
+  canvas.value!.addEventListener('webglcontextrestored', onContextRestored)
+  document.addEventListener('visibilitychange', armRemount)
   renderer = new THREE.WebGLRenderer({ canvas: canvas.value!, antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   camera = new THREE.PerspectiveCamera(30, 1, 0.01, 50)
@@ -334,6 +360,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
+  window.clearTimeout(restoreTimer)
+  canvas.value?.removeEventListener('webglcontextlost', onContextLost)
+  canvas.value?.removeEventListener('webglcontextrestored', onContextRestored)
+  document.removeEventListener('visibilitychange', armRemount)
   observer?.disconnect()
   controls?.dispose()
   disposeGroup(wingGroup)

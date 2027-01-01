@@ -133,6 +133,7 @@ export interface Message {
     error?: string
   }
   report?: { rows: ReportRow[] } | null
+  create_time?: string // ISO time the server stored it (UTC); absent on a message not sent yet
   pending?: boolean
 }
 

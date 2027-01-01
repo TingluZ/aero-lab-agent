@@ -27,7 +27,11 @@
     <div ref="scroller" class="scroll">
       <!-- Fixed text, not an LLM reply: instant, costs no message, and holds no numbers, so the
            rule that every number shown comes from a stored result still holds. -->
-      <div v-if="!messages.length && !sending" class="intro">
+      <p v-if="loading" class="loading-note">
+        {{ loading }}
+        <button v-if="loadFailed" class="btn ghost" @click="emit('retry')">Try again</button>
+      </p>
+      <div v-else-if="!messages.length && !sending" class="intro">
         <p class="hello">Hi, I'm the study agent.</p>
         <p>
           Ask me about a NACA 4-digit airfoil in plain words. I run a neural surrogate trained on
@@ -113,7 +117,7 @@
           </div>
         </template>
       </div>
-      <div v-if="sending" class="msg assistant">
+      <div v-if="busy" class="msg assistant">
         <div class="working">
           <i /><i /><i /> Working <span class="num elapsed">{{ elapsed }} s</span>
         </div>
@@ -122,19 +126,27 @@
           it takes about 2 s.
         </p>
       </div>
+      <p v-else-if="replyMissing" class="wait-hint">
+        No reply arrived for this question. The server may have restarted while answering; send it
+        again to retry.
+      </p>
     </div>
     <div class="composer">
       <textarea
         ref="input"
         v-model="draft"
         rows="3"
-        :disabled="sending"
+        :disabled="busy || !!loading"
         placeholder="Ask the agent…  (Enter to send)"
         @keydown.enter.exact.prevent="send"
       />
       <div class="bar">
         <span class="chip num">{{ agentModel || 'agent' }}</span>
-        <button class="btn primary send" :disabled="!draft.trim() || sending" @click="send">
+        <button
+          class="btn primary send"
+          :disabled="!draft.trim() || busy || !!loading"
+          @click="send"
+        >
           ↑
         </button>
       </div>
@@ -143,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { coeff, fmt } from '@/lib/trust'
 import type { Message, ToolStep } from '@/types/api'
 
@@ -155,10 +167,17 @@ const props = defineProps<{
   fixed?: boolean // no hide button (the phone layout, where it is a tab of its own)
   guest?: boolean
   messagesLeft?: number | null // today's chat allowance, when there is a limit
+  // when the study's last question was stored, if its reply is still being written and this page
+  // isn't the one waiting for it (it was reloaded, or lost the request in the background)
+  waitingSince?: number | null
+  replyMissing?: boolean // the last question's wait is over and no reply came
+  loading?: string | null // the studies haven't loaded yet: what to say instead of the welcome
+  loadFailed?: boolean // loading gave up: offer to try again
 }>()
 const emit = defineEmits<{
   send: [text: string]
   'new-study': []
+  retry: []
   'select-case': [id: number]
   hide: []
 }>()
@@ -173,16 +192,21 @@ const suggestions = [
   'Can you trust NACA 0012 at 14 degrees and 40 m/s?'
 ]
 
+const busy = computed(() => props.sending || props.waitingSince != null)
+
 // seconds since the current question was sent, shown beside "Working"
 const elapsed = ref(0)
 let ticker = 0
 watch(
-  () => props.sending,
-  (on) => {
+  () => [props.sending, props.waitingSince] as const,
+  ([sending, since]) => {
     window.clearInterval(ticker)
-    elapsed.value = 0
-    if (on) ticker = window.setInterval(() => elapsed.value++, 1000)
-  }
+    const start = !sending && since != null ? since : Date.now()
+    const tick = () => (elapsed.value = Math.max(0, Math.floor((Date.now() - start) / 1000)))
+    tick()
+    if (sending || since != null) ticker = window.setInterval(tick, 1000)
+  },
+  { immediate: true }
 )
 onBeforeUnmount(() => window.clearInterval(ticker))
 
@@ -227,7 +251,7 @@ function prefill(text: string) {
 defineExpose({ prefill })
 
 watch(
-  () => [props.messages.length, props.sending],
+  () => [props.messages.length, busy.value],
   () => nextTick(() => scroller.value && (scroller.value.scrollTop = scroller.value.scrollHeight))
 )
 </script>
@@ -235,6 +259,13 @@ watch(
 <style scoped>
 .tools {
   display: flex;
+}
+.loading-note {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 8px 4px;
+  color: var(--text-3);
 }
 /* drag not validated: muted, dotted underline, the note on hover */
 td.unverified {
