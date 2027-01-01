@@ -2,6 +2,16 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · Flow tab on phones: header and coefficients above the field
+
+**Changed**: on the phone Flow tab the toolbar, case header and coefficients form a column above
+the field instead of floating over it side by side, where the "vs base" box covered the longer
+header (Re, the trust reason). Coefficients are one row of three cells with the change against
+the base under each; a long trust reason wraps. Desktop unchanged.
+
+**Checked**: `npm run build`, Prettier; Playwright at iPhone 13 size with a doubtful case
+("Mesh sensitivity") and at 1440 px desktop.
+
 ## 2027-01-01 · First visit: chat straight away, warm-up, visible wait
 
 **Changed** (decision 0028)
