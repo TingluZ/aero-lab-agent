@@ -57,3 +57,115 @@ export function dragNote(c: Case): string | null {
   const d = c.trust?.drag
   return d && !d.validated ? (d.detail ?? 'Drag is not validated.') : null
 }
+
+// --- explaining a verdict ----------------------------------------------------------------------
+// What each trust-gate check tests, in words for the Studio's "why" panel. The numbers beside
+// them are the gate's own stored value and limit (case.trust.reasons); nothing here is computed
+// from the prediction. The backend's `detail` sentence stays available as the precise version.
+
+interface CheckInfo {
+  title: string
+  tests: string // what a pass means
+  failed: string // what a failure usually points to
+  measure?: (value: number, limit: number) => string
+}
+
+const f = (v: number, d: number) => v.toFixed(d)
+
+export const CHECKS: Record<string, CheckInfo> = {
+  envelope: {
+    title: 'Training range',
+    tests: 'The angle and speed are inside the range the model was trained on.',
+    failed: 'The model never saw this angle or speed, so its answer is an extrapolation.'
+  },
+  geometry_family: {
+    title: 'Airfoil family',
+    tests: 'The NACA parameters are inside the ranges of the training airfoils.',
+    failed: 'The training data had no airfoil of this shape.'
+  },
+  novelty: {
+    title: 'Distance from training data',
+    tests: 'A training simulation with a similar shape, angle and speed exists.',
+    failed:
+      'This request is farther from any training simulation than 95 of 100 validation cases were: the model is filling a gap in its data.',
+    measure: (v, t) => `distance ${f(v, 2)}, limit ${f(t, 2)} (standardised units)`
+  },
+  ensemble: {
+    title: 'Seed agreement',
+    tests: 'Copies of the model trained from different random seeds agree on Cl.',
+    failed: 'The copies disagree, which means the training data does not pin this answer down.',
+    measure: (v, t) => `Cl spread ${f(v, 3)}, limit ${f(t, 3)}`
+  },
+  mesh: {
+    title: 'Mesh sensitivity',
+    tests: 'Cl stays the same on meshes morphed from two different AirfRANS templates.',
+    failed:
+      'Cl changes with the mesh, which usually means the mesh morph for this shape went poorly.',
+    measure: (v, t) => `Cl spread ${f(v, 3)}, limit ${f(t, 3)}`
+  },
+  physics: {
+    title: 'Flow physics',
+    tests: 'The flow is still at the wall and undisturbed far upstream, as any real flow is.',
+    failed: 'The predicted flow breaks one of these rules, so it is not a plausible flow.',
+    measure: (v) => `worst error ${f(v, 2)}× its limit`
+  },
+  baseline: {
+    title: 'Thin-airfoil theory',
+    tests: 'Cl is close to the textbook estimate, which is usually near CFD below 10°.',
+    failed: 'Cl is far from the textbook estimate, a sign of a gross error (or of stall).',
+    measure: (v, t) => `Cl gap ${f(v, 3)}, limit ${f(t, 2)}`
+  }
+}
+
+export interface CheckLine {
+  key: string
+  title: string
+  passed: boolean
+  text: string // tests (passed) or failed (failed)
+  measure: string | null
+  ratio: number | null // value / limit, for the bar; 1 is the limit
+  detail: string
+}
+
+export function checkLine(r: TrustReason): CheckLine {
+  const info = CHECKS[r.check]
+  const hasNumbers = r.value != null && r.threshold != null && r.threshold > 0
+  return {
+    key: r.check,
+    title: info?.title ?? r.check,
+    passed: r.passed,
+    text: info ? (r.passed ? info.tests : info.failed) : (r.detail ?? ''),
+    measure: hasNumbers && info?.measure ? info.measure(r.value!, r.threshold!) : null,
+    ratio: hasNumbers ? r.value! / r.threshold! : null,
+    detail: r.detail ?? ''
+  }
+}
+
+/** The checks of a case, failed first, then in the gate's own order. */
+export const checkLines = (c: Case): CheckLine[] => {
+  const lines = trustView(c).reasons.map(checkLine)
+  return [...lines.filter((l) => !l.passed), ...lines.filter((l) => l.passed)]
+}
+
+/** A few words on why a case is not trusted, for beside its badge: "Mesh sensitivity". */
+export function failedSummary(c: Case): string {
+  const failed = trustView(c).reasons.filter((r) => !r.passed)
+  if (!failed.length) return ''
+  const first = CHECKS[failed[0].check]?.title ?? failed[0].check
+  return failed.length === 1 ? first : `${first} +${failed.length - 1}`
+}
+
+/** One sentence under the panel's heading: what the verdict means for the numbers. */
+export function verdictMeaning(c: Case): string {
+  const v = trustView(c)
+  const failed = v.reasons.filter((r) => !r.passed).length
+  const n = v.reasons.length
+  if (v.verified)
+    return 'These coefficients come from an OpenFOAM run. The checks below are what the gate said about the surrogate’s answer.'
+  if (v.label === 'Doubtful')
+    return `${failed} of ${n} checks failed. The lift may be off; an OpenFOAM run settles it.`
+  if (v.label === 'Out of envelope')
+    return 'The model was not trained on inputs like these. Treat its numbers as a rough guess.'
+  if (v.label === 'Trusted') return `All ${n} checks passed.`
+  return 'This case was stored before the trust gate existed.'
+}

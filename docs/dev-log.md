@@ -2,6 +2,24 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · Why a result is doubtful, in the Studio
+
+**Changed**
+- Trust badges in the case header and on the case cards open a panel that explains the
+  verdict: a sentence on what it means for the numbers, the failed checks first with the gate's
+  stored value against its limit and a bar, the passed checks folded away, the drag note, and
+  two next steps (Verify with OpenFOAM, or Ask the agent, which fills the chat box). A popover
+  on a wide screen, a sheet from the bottom on a phone. The hover tooltip it replaces never
+  showed on touch screens and used internal check names.
+- The case header names the failed check beside the badge ("Doubtful · Mesh sensitivity").
+- `lib/trust.ts` has one table of plain names and explanations per gate check. Values come
+  only from `case.trust.reasons`, as the gate stored them; nothing new is computed.
+- The case header's badge row takes clicks (the overlay around it still passes them to the
+  field view).
+
+**Checked**: `npm run build` (type check included), Prettier; Playwright at 1440 px and
+iPhone 14 with the thin-airfoil predictor and one case's stored trust block edited to a
+forces-v3-style doubtful verdict (mesh check failed): panel, sheet, and the prefilled question.
 ## 2027-01-01 · Rounded numbers in the agent's answers
 
 **Changed** (decision 0007, update): tool results reach the model with floats rounded to 4
