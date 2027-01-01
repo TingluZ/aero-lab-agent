@@ -100,6 +100,8 @@ def test_cost_report_is_admin_only_with_a_row_per_guest(client, db):
     assert first["networks"] == rows[f"Guest {g2.id}"]["networks"] == ["abcdef"]
     assert rows["Deleted guests"]["cost_usd"] == pytest.approx(0.004)
     assert rows["ada"]["openfoam"] == 1
+    assert first["first_seen"] <= first["last_seen"]
+    assert all(r["last_seen"] for r in data["by_user"])
     assert {k["kind"]: k["count"] for k in data["by_kind"]} == {
         "chat": 4,
         "openfoam": 1,
@@ -109,3 +111,18 @@ def test_cost_report_is_admin_only_with_a_row_per_guest(client, db):
     assert client.get("/api/admin/costs?month=2026-13", headers=headers).json()["code"] == 422
     other = client.get("/api/admin/costs?month=2020-01", headers=headers).json()["data"]
     assert other["total_usd"] == 0 and other["month"] == "2020-01"
+
+
+def test_user_list_shows_when_each_account_last_used_the_demo(client, db):
+    headers = register_and_login(client, "root", "admin-password-1")
+    db.query(User).filter_by(username="root").update({"role": "admin"})
+    db.commit()
+    guest = make_user(db, "guest-9", "guest")
+    make_user(db, "idle")  # never used the demo
+    usage_service.record(db, guest, "guest")
+    later = usage_service.record(db, guest, "chat")
+
+    items = client.get("/api/user/list?page_size=50", headers=headers).json()["data"]["list"]
+    seen = {u["username"]: u["last_seen"] for u in items}
+    assert seen["idle"] is None
+    assert seen["guest-9"].startswith(later.create_time.strftime("%Y-%m-%dT%H:%M"))

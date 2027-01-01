@@ -62,10 +62,19 @@
         <el-table-column label="Cost" align="right">
           <template #default="{ row }">{{ usd(row.cost_usd) }}</template>
         </el-table-column>
+        <el-table-column label="First seen" min-width="110">
+          <template #default="{ row }">{{ when(row.first_seen) }}</template>
+        </el-table-column>
+        <el-table-column label="Last active" min-width="110">
+          <template #default="{ row }">{{ when(row.last_seen) }}</template>
+        </el-table-column>
       </el-table>
       <p class="note">
-        Network: the start of a daily-salted hash of the visitor's address, never the address
-        itself. Guests with the same value on the same day came from the same network.
+        First seen and last active: the first and last start, message, prediction or run this month,
+        in your time zone. Opening the page without doing anything isn't counted here; Vercel
+        Analytics counts those visits. Network: the start of a daily-salted hash of the visitor's
+        address, never the address itself. Guests with the same value on the same day came from the
+        same network.
       </p>
 
       <h4>By day</h4>
@@ -90,6 +99,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { getCostsApi } from '@/api/admin'
+import { when } from '@/utils/when'
 
 const month = ref(null)
 const data = ref(null)

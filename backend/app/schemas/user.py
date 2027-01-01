@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -10,6 +12,8 @@ class UserResponse(BaseModel):
     phone: str | None = None
     avatar: str | None = None
     status: int
+    # last metered action (usage_events), filled only by the admin user list
+    last_seen: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

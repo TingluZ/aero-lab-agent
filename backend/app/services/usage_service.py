@@ -75,6 +75,20 @@ def count(db: Session, kind: str, since: datetime, **where) -> int:
     return db.scalar(q) or 0
 
 
+def last_seen(db: Session, user_ids: list[int]) -> dict[int, datetime]:
+    """Each user's latest metered action (guest start, message, prediction, solver run). Signing
+    in and reading studies aren't metered, so this is the last time they used the demo."""
+    if not user_ids:
+        return {}
+    rows = db.execute(
+        select(UsageEvent.user_id, func.max(UsageEvent.create_time))
+        .where(UsageEvent.user_id.in_(user_ids))
+        .group_by(UsageEvent.user_id)
+    ).all()
+    # SQLite returns the moment without its zone
+    return {uid: t if t.tzinfo else t.replace(tzinfo=UTC) for uid, t in rows}
+
+
 def record(
     db: Session,
     user: User | None,

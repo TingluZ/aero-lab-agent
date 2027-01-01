@@ -11,6 +11,7 @@ from app.schemas.user import (
     UserResponse,
     UserSelfUpdate,
 )
+from app.services import usage_service
 from app.utils.password import hash_password, verify_password
 
 
@@ -43,7 +44,14 @@ def get_user_page_list(db: Session, page: int, page_size: int, keywords: str | N
         )
     total = query.count()
     items = query.order_by(User.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    return PageResponse(list=[UserResponse.model_validate(i) for i in items], total=total)
+    last_seen = usage_service.last_seen(db, [i.id for i in items])
+    return PageResponse(
+        list=[
+            UserResponse.model_validate(i).model_copy(update={"last_seen": last_seen.get(i.id)})
+            for i in items
+        ],
+        total=total,
+    )
 
 
 def create_user(db: Session, data: UserCreateRequest):

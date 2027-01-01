@@ -80,9 +80,17 @@ def report(db: Session, month: str | None = None) -> dict:
                 "openfoam": 0,
                 "cost_usd": 0.0,
                 "networks": set(),
+                "first_seen": None,
+                "last_seen": None,
             },
         )
         row["cost_usd"] += cost(e)
+        # first and last metered action this month (start, message, prediction, run), not page views
+        moment = _utc(e.create_time)
+        if row["first_seen"] is None or moment < row["first_seen"]:
+            row["first_seen"] = moment
+        if row["last_seen"] is None or moment > row["last_seen"]:
+            row["last_seen"] = moment
         if e.ip_hash:
             row["networks"].add(e.ip_hash[:6])
         if e.kind in ("chat", "openfoam"):
@@ -114,7 +122,13 @@ def report(db: Session, month: str | None = None) -> dict:
         ],
         "by_user": sorted(
             (
-                {**v, "cost_usd": round(v["cost_usd"], 4), "networks": sorted(v["networks"])}
+                {
+                    **v,
+                    "cost_usd": round(v["cost_usd"], 4),
+                    "networks": sorted(v["networks"]),
+                    "first_seen": v["first_seen"].isoformat(),
+                    "last_seen": v["last_seen"].isoformat(),
+                }
                 for v in by_user.values()
             ),
             key=lambda r: -r["cost_usd"],

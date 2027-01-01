@@ -173,6 +173,9 @@ gcloud run services update aero-api --region "$REGION" --update-env-vars CORS_OR
 
 `frontend/vercel.json` sends every page path to the app, so reloading `/studio` works.
 
+5. Visitor count (optional): the project > Analytics > Enable, then redeploy the frontend. Page
+   views and visitors appear under Analytics after the first visits (decision 0031).
+
 ## 8. Keep the database awake
 
 Supabase's free plan pauses a project after a week without activity.
