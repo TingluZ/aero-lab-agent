@@ -125,6 +125,7 @@
     </div>
     <div class="composer">
       <textarea
+        ref="input"
         v-model="draft"
         rows="3"
         :disabled="sending"
@@ -162,6 +163,7 @@ const emit = defineEmits<{
   hide: []
 }>()
 const draft = ref('')
+const input = ref<HTMLTextAreaElement>()
 const scroller = ref<HTMLDivElement>()
 // Only airfoils in the backend's WARM_AIRFOILS (app/config.py), which the Studio prepares on open
 // (POST /api/warm), so a first question answers in seconds rather than a minute.
@@ -215,6 +217,14 @@ function send() {
   draft.value = ''
   emit('send', text)
 }
+
+/** Put a question in the message box for the user to send or edit (the trust panel's "Ask the
+ *  agent"). It replaces an empty box only, so a half-written message is kept. */
+function prefill(text: string) {
+  if (!draft.value.trim()) draft.value = text
+  nextTick(() => input.value?.focus())
+}
+defineExpose({ prefill })
 
 watch(
   () => [props.messages.length, props.sending],
