@@ -1,7 +1,7 @@
 <!-- Bottom strip: one card per case with its coefficients and the change against the baseline.
      Differences are plain arithmetic on stored results; nothing here comes from the LLM. -->
 <template>
-  <div class="strip">
+  <div :class="['strip', { vertical }]">
     <div
       v-for="c in cases"
       :key="c.id"
@@ -91,6 +91,7 @@ const props = withDefaults(
     selectedId: number | null
     baselineId: number | null
     canVerify?: boolean // false for guests: OpenFOAM needs an account
+    vertical?: boolean // a column of full-width cards (the phone layout)
   }>(),
   { canVerify: true }
 )
@@ -153,6 +154,10 @@ const tone = (d: number | null, higherIsBetter: boolean) =>
   padding: 10px 12px 12px;
   height: 100%;
 }
+.strip.vertical {
+  flex-direction: column;
+  height: auto;
+}
 .card {
   flex: none;
   width: 236px;
@@ -165,6 +170,9 @@ const tone = (d: number | null, higherIsBetter: boolean) =>
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.vertical .card {
+  width: auto;
 }
 .card:hover {
   border-color: var(--line-2);

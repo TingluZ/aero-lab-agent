@@ -1,9 +1,14 @@
 <!-- The workstation: studies and cases on the left, the flow field in the middle with the
-     parameter panel, charts and variant cards under it, the agent on the right. -->
+     parameter panel, charts and variant cards under it, the agent on the right.
+     On a narrow screen (`compact`) the same panels are shown one at a time, picked from a tab bar
+     at the bottom: Agent, Flow (the viewport), Charts (parameters and charts) and Cases (studies
+     and case cards). -->
 <template>
   <div
-    class="studio"
-    :style="{ gridTemplateColumns: `${size.left}px minmax(0, 1fr) ${size.right}px` }"
+    :class="['studio', { compact }, `pane-${pane}`]"
+    :style="
+      compact ? undefined : { gridTemplateColumns: `${size.left}px minmax(0, 1fr) ${size.right}px` }
+    "
   >
     <header class="topbar">
       <div class="brand">
@@ -15,7 +20,7 @@
       </div>
       <nav class="crumbs">
         <span>{{ study?.name ?? 'No study' }}</span>
-        <template v-if="selected"
+        <template v-if="selected && !compact"
           ><i>/</i><span class="num">{{ caseLabel(selected) }}</span></template
         >
       </nav>
@@ -26,9 +31,16 @@
           :title="
             isGuest ? `Guest session: the surrogate only. For OpenFOAM runs, ${usage.contact}.` : ''
           "
-          >{{ isGuest ? 'Guest · ' : ''
-          }}{{ Math.max(0, usage.chat_limit_per_day - usage.chat_used_today) }} of
-          {{ usage.chat_limit_per_day }} messages left today</span
+          ><template v-if="compact"
+            >{{ Math.max(0, usage.chat_limit_per_day - usage.chat_used_today) }}/{{
+              usage.chat_limit_per_day
+            }}
+            msgs</template
+          ><template v-else
+            >{{ isGuest ? 'Guest · ' : ''
+            }}{{ Math.max(0, usage.chat_limit_per_day - usage.chat_used_today) }} of
+            {{ usage.chat_limit_per_day }} messages left today</template
+          ></span
         >
         <span class="status"><i class="live" />API</span>
         <el-dropdown trigger="click" @command="onUserCommand">
@@ -51,7 +63,7 @@
     </header>
 
     <button
-      v-if="!layout.leftOpen"
+      v-if="!compact && !layout.leftOpen"
       class="rail left"
       title="Show studies"
       @click="layout.leftOpen = true"
@@ -60,6 +72,7 @@
     </button>
     <CaseTree
       v-else
+      v-show="!compact || pane === 'cases'"
       class="left"
       :studies="studies"
       :study-id="studyId"
@@ -68,17 +81,20 @@
       :baseline-id="baselineId"
       :surrogate="surrogateName"
       :agent-model="agentModel"
+      :fixed="compact"
       @select-study="selectStudy"
-      @select-case="selectCase"
+      @select-case="pickCase"
       @new-study="newStudy"
       @hide="layout.leftOpen = false"
     />
 
     <main
       class="center"
-      :style="{ gridTemplateRows: `minmax(0, 1fr) ${size.dock}px ${size.strip}px` }"
+      :style="
+        compact ? undefined : { gridTemplateRows: `minmax(0, 1fr) ${size.dock}px ${size.strip}px` }
+      "
     >
-      <section class="viewport">
+      <section v-show="!compact || pane === 'flow'" class="viewport">
         <FieldViewer
           ref="viewer"
           :field="field"
@@ -163,7 +179,7 @@
               x {{ probe.x.toFixed(3) }} · y {{ probe.y.toFixed(3) }} →
               <b>{{ probe.value.toPrecision(4) }}</b>
             </template>
-            <template v-else>point at the flow to read it</template>
+            <template v-else>{{ compact ? 'tap' : 'point at' }} the flow to read it</template>
           </div>
           <div
             class="bar"
@@ -193,8 +209,13 @@
         </div>
       </section>
 
-      <section class="dock" :style="{ gridTemplateColumns: `${size.params}px minmax(0, 1fr)` }">
+      <section
+        v-show="!compact || pane === 'charts'"
+        class="dock"
+        :style="compact ? undefined : { gridTemplateColumns: `${size.params}px minmax(0, 1fr)` }"
+      >
         <PanelDivider
+          v-if="!compact"
           axis="x"
           label="Parameters width"
           :style="{ left: `${size.params}px`, top: 0, bottom: 0 }"
@@ -260,13 +281,14 @@
         </div>
       </section>
 
-      <section class="variants">
+      <section v-show="!compact || pane === 'cases'" class="variants">
         <VariantStrip
           :cases="cases"
           :selected-id="caseId"
           :baseline-id="baselineId"
           :can-verify="!cfdLocked"
-          @select="selectCase"
+          :vertical="compact"
+          @select="pickCase"
           @baseline="setBaseline"
           @verify="verify"
           @open-cfd="openCfd"
@@ -274,6 +296,7 @@
       </section>
 
       <PanelDivider
+        v-if="!compact"
         axis="y"
         label="Chart height"
         :style="{ bottom: `${size.dock + size.strip}px`, left: 0, right: 0 }"
@@ -282,6 +305,7 @@
         @reset="reset('dock')"
       />
       <PanelDivider
+        v-if="!compact"
         axis="y"
         label="Case cards height"
         :style="{ bottom: `${size.strip}px`, left: 0, right: 0 }"
@@ -292,7 +316,7 @@
     </main>
 
     <button
-      v-if="!layout.rightOpen"
+      v-if="!compact && !layout.rightOpen"
       class="rail right-rail"
       title="Show agent"
       @click="layout.rightOpen = true"
@@ -301,20 +325,21 @@
     </button>
     <!-- v-show, not v-if: hiding the agent keeps a half-written message -->
     <AgentPanel
-      v-show="layout.rightOpen"
+      v-show="compact ? pane === 'agent' : layout.rightOpen"
       class="right-rail"
       :study-id="studyId"
       :messages="messages"
       :sending="sending"
       :agent-model="agentModel"
+      :fixed="compact"
       @send="sendChat"
       @new-chat="newStudy"
-      @select-case="selectCase"
+      @select-case="pickCase"
       @hide="layout.rightOpen = false"
     />
 
     <PanelDivider
-      v-if="layout.leftOpen"
+      v-if="!compact && layout.leftOpen"
       axis="x"
       label="Studies width"
       :style="{ left: `${size.left}px`, top: '44px', bottom: 0 }"
@@ -323,7 +348,7 @@
       @reset="reset('left')"
     />
     <PanelDivider
-      v-if="layout.rightOpen"
+      v-if="!compact && layout.rightOpen"
       axis="x"
       label="Agent width"
       :style="{ left: `calc(100% - ${size.right}px)`, top: '44px', bottom: 0 }"
@@ -331,11 +356,23 @@
       @move="resize('right', dragFrom, -$event)"
       @reset="reset('right')"
     />
+
+    <nav v-if="compact" class="tabbar">
+      <button
+        v-for="t in PANES"
+        :key="t.key"
+        :class="{ on: pane === t.key }"
+        :aria-current="pane === t.key ? 'page' : undefined"
+        @click="show(t.key)"
+      >
+        {{ t.label }}<i v-if="unseen.has(t.key)" class="new-dot" />
+      </button>
+    </nav>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
@@ -404,8 +441,23 @@ async function loadUsage() {
   if (res?.code === 200) usage.value = res.data
 }
 const route = useRoute()
-const { wanted: layout, size, resize, reset } = useLayout()
+const { wanted: layout, size, compact, resize, reset } = useLayout()
 let dragFrom = 0 // the panel's size when the current drag began
+
+// --- the phone layout: one panel at a time ----------------------------------------------------
+const PANES = [
+  { key: 'agent', label: 'Agent' },
+  { key: 'flow', label: 'Flow' },
+  { key: 'charts', label: 'Charts' },
+  { key: 'cases', label: 'Cases' }
+] as const
+type Pane = (typeof PANES)[number]['key']
+const pane = ref<Pane>('agent')
+const unseen = reactive(new Set<Pane>()) // tabs with something new since they were last open
+function show(p: Pane) {
+  pane.value = p
+  unseen.delete(p)
+}
 
 const studies = ref<Study[]>([])
 const studyId = ref<number | null>(null)
@@ -582,6 +634,23 @@ async function selectCase(id: number) {
   }
 }
 
+// A case picked by hand (case list, card, agent table). On a phone the field is on its own tab,
+// so go there to show it.
+async function pickCase(id: number) {
+  if (compact.value) show('flow')
+  await selectCase(id)
+}
+
+// New cases or agent replies in the open study mark their tab while another one is showing.
+watch(
+  () => [studyId.value, cases.value.length, messages.value.length] as const,
+  ([study, nCases, nMessages], [studyBefore, nCasesBefore, nMessagesBefore]) => {
+    if (!compact.value || study !== studyBefore) return
+    if (nCases > nCasesBefore && pane.value !== 'flow') unseen.add('flow')
+    if (nMessages > nMessagesBefore && pane.value !== 'agent') unseen.add('agent')
+  }
+)
+
 async function loadConvergence(id: number) {
   const c = cases.value.find((x) => x.id === id)
   if (!c?.jobs.length) {
@@ -694,6 +763,7 @@ async function sendChat(text: string) {
 async function openCfd(id: number) {
   await selectCase(id)
   if (caseId.value === id) chartTab.value = 'cfd'
+  if (compact.value) show('charts')
 }
 
 async function verify(id: number, options?: VerifyOptions) {
@@ -702,6 +772,7 @@ async function verify(id: number, options?: VerifyOptions) {
     ElMessage.success('OpenFOAM run queued. Its progress shows under CFD run.')
     if (studyId.value) await selectStudy(studyId.value, id)
     chartTab.value = 'cfd'
+    if (compact.value) show('charts')
   }
 }
 
@@ -729,6 +800,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   display: grid;
   grid-template-rows: 44px minmax(0, 1fr);
   height: 100vh;
+  height: 100dvh; /* the visible height: on phones 100vh runs under the browser's toolbars */
   background: var(--bg);
 }
 .topbar {
@@ -1035,5 +1107,134 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
   border-top: 1px solid var(--line);
   background: var(--bg);
   min-height: 0;
+}
+
+/* --- the phone layout: top bar, one panel, tab bar ------------------------------------------ */
+.studio.compact {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.studio.compact.pane-cases {
+  grid-template-rows: auto auto minmax(0, 1fr) auto; /* studies, then the case cards */
+}
+/* the centre's sections become panels of their own; the hidden ones take no row */
+.compact .center {
+  display: contents;
+}
+.compact .topbar {
+  gap: 10px;
+  min-height: 44px;
+  padding-top: env(safe-area-inset-top);
+}
+.compact .crumbs span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compact .quota {
+  white-space: nowrap;
+}
+.compact .brand span,
+.compact .status {
+  display: none;
+}
+.compact .left {
+  max-height: 40dvh;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+}
+.compact .right-rail {
+  border-left: 0;
+}
+.compact .variants {
+  overflow-y: auto;
+  border-top: 0;
+}
+.compact .dock {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border-top: 0;
+}
+.compact .params-panel {
+  flex: none;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+}
+.compact .charts {
+  flex: 1 0 340px;
+}
+.compact .toolbar {
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.compact .toolbar .seg {
+  flex: none;
+}
+.compact .top-left {
+  top: 52px;
+  left: 10px;
+  max-width: 42%; /* beside the coefficients, not under them */
+}
+.compact .case-title {
+  font-size: 14px;
+}
+.compact .coeff {
+  top: 52px;
+  right: 8px;
+  bottom: auto;
+  min-width: 0;
+  padding: 6px 9px;
+}
+.compact .coeff-row {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.compact .legend {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: auto;
+}
+.compact .notice {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  max-width: none;
+  transform: none;
+}
+.tabbar {
+  grid-column: 1 / -1;
+  display: flex;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar button {
+  position: relative;
+  flex: 1;
+  height: 50px;
+  border: 0;
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tabbar button.on {
+  color: var(--text);
+  border-top-color: var(--accent);
+}
+.new-dot {
+  position: absolute;
+  top: 12px;
+  margin-left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 </style>
