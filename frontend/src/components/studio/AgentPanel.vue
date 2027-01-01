@@ -34,9 +34,9 @@
       <div v-else-if="!messages.length && !sending" class="intro">
         <p class="hello">Hi, I'm the study agent.</p>
         <p>
-          Ask me about a NACA 4-digit airfoil in plain words. I run a neural surrogate trained on
-          CFD data, check each answer against its training range and its own consistency, and mark
-          it <b class="ok">trusted</b>, <b class="warn">doubtful</b> or
+          Ask me about a NACA 4- or 5-digit airfoil in plain words. I run a neural surrogate trained
+          on CFD data, check each answer against its training range and its own consistency, and
+          mark it <b class="ok">trusted</b>, <b class="warn">doubtful</b> or
           <b class="bad">out of range</b>.
           <template v-if="!guest">Doubtful cases can be checked with an OpenFOAM run.</template>
         </p>

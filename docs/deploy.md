@@ -3,8 +3,10 @@
 The hosted setup (decision 0024): the API runs on Google Cloud Run (2 CPUs, 4 GB, one instance at
 most, asleep when nobody uses it), the database on Supabase's free PostgreSQL, the frontend on
 Vercel, and predicted fields and uploads in a Cloud Storage bucket mounted into the API at
-`/data`. OpenFOAM is off in this first deployment (`OPENFOAM_ENABLED=false`), and so are guests
-(`GUEST_ENABLED=false`) until cost tracking exists.
+`/data`. The first deploy starts private: OpenFOAM and guests are off in
+`deploy/cloudrun.env.yaml` (`OPENFOAM_ENABLED=false`, `GUEST_ENABLED=false`). Step 9 turns on
+OpenFOAM runs as a Cloud Run job, and step 10 opens the demo to guests once the limits and cost
+tracking (Costs) are in place.
 
 Commands run in a terminal on a computer with the Google Cloud CLI. The region is Europe;
 change `REGION` and pick the matching Supabase region to host elsewhere. Passwords, keys and the

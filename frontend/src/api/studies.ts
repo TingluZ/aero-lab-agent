@@ -25,10 +25,12 @@ export const deleteStudyApi = (id: number) =>
 // `quiet` for background polling and retries: a dropped request shouldn't toast every few seconds
 export const listCasesApi = (studyId: number, quiet = false) =>
   call<Case[]>({ url: `/api/studies/${studyId}/cases`, method: 'get', quiet })
+// A new airfoil takes about 20 s on a warm server and can pass two minutes on a fresh one, so
+// this waits as long as the server does (Cloud Run --timeout 300), like chatApi below.
 export const createCaseApi = (
   studyId: number,
   data: { airfoil: string; aoa_deg: number; u_inf: number }
-) => call<Case>({ url: `/api/studies/${studyId}/cases`, method: 'post', data })
+) => call<Case>({ url: `/api/studies/${studyId}/cases`, method: 'post', data, timeout: 300000 })
 export const verifyCaseApi = (caseId: number, options?: VerifyOptions) =>
   call<Job>({ url: `/api/cases/${caseId}/verify`, method: 'post', data: options })
 export const listMessagesApi = (studyId: number, quiet = false) =>

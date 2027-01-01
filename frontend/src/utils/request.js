@@ -5,10 +5,10 @@ import router from '@/router'
 
 const service = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '',
-  timeout: 30000 //30s
+  timeout: 30000 // 30 s; slow calls (chat, new cases, warm-up) set their own
 })
 
-// Request Interceptor Configuration 请求拦截器的配置
+// Adds the sign-in token to every request
 service.interceptors.request.use(
   (config) => {
     const token = getToken()
@@ -21,7 +21,7 @@ service.interceptors.request.use(
   (err) => Promise.reject(err)
 )
 
-// Returned Interceptor Configuration 返回的拦截器配置
+// Unwraps responses and shows one error message per failed request
 service.interceptors.response.use(
   (res) => {
     const data = res.data
@@ -48,6 +48,8 @@ service.interceptors.response.use(
       } else if (!err.config?.quiet) {
         ElMessage.error(err.response.data?.message || 'Request failed')
       }
+    } else if (err.code === 'ECONNABORTED' && !err.config?.quiet) {
+      ElMessage.error('The server took too long to answer. Please try again.')
     } else if (!err.config?.quiet) {
       ElMessage.error('Internet error, check backend')
     }
