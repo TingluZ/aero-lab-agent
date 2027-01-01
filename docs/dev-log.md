@@ -2,6 +2,23 @@
 
 Newest first. One entry per working session: what changed, how it was checked, what's next.
 
+## 2027-01-01 · New study button during a reconnect
+
+**Changed**
+- The + beside Studies (and New study in the agent panel) dropped the click without a word while
+  the Studio was reconnecting, which happens after coming back to the tab when the server has
+  scaled to zero. The click now waits for the reconnect and then creates the study; if the
+  server stays unreachable it says so. Run surrogate and chat with no study open wait the same way.
+- Both buttons show a spinner and ignore repeat clicks until the new study opens.
+- The header shows "Reconnecting…" or "Can't connect · Try again" beside the study name, not only
+  when no study is on screen. `openStudio()` shares one load between callers.
+
+**Checked**: `npm run build`, type check, Prettier. Playwright against a local API with
+`GET /api/studies` blocked during a reconnect: on main a click on + made no study; now the
+spinner shows and the study appears once the server answers. With the server kept unreachable
+the header says "Can't connect" and a message appears. A guest at the study limit (set to 3)
+gets the limit message.
+
 ## 2027-01-01 · Fixes from the audit before sharing the demo
 
 **Why**: a read-only audit before sharing the demo publicly found one way to break it for

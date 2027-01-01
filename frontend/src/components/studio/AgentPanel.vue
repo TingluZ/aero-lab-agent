@@ -7,10 +7,12 @@
       <span class="tools">
         <button
           class="btn ghost"
-          :disabled="!studyId"
+          :disabled="!studyId || creatingStudy"
+          :aria-busy="creatingStudy"
           title="Start a new study: its own cases and its own conversation"
           @click="emit('new-study')"
         >
+          <span v-if="creatingStudy" class="spinner" />
           New study
         </button>
         <button
@@ -162,6 +164,7 @@ const props = defineProps<{
   waitingSince?: number | null
   replyMissing?: boolean // the last question's wait is over and no reply came
   loading?: string | null // the studies haven't loaded yet: what to say instead of the welcome
+  creatingStudy?: boolean // a new study is on its way (the spinner on New study)
   loadFailed?: boolean // loading gave up: offer to try again
 }>()
 const emit = defineEmits<{

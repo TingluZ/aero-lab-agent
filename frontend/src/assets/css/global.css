@@ -98,6 +98,20 @@ a {
 .btn:hover {
   border-color: var(--text-3);
 }
+/* a small spinning ring inside a button that is waiting on the server */
+.spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 0.9s linear infinite;
+}
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .btn:disabled {
   opacity: 0.45;
   cursor: default;

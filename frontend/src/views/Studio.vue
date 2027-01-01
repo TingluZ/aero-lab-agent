@@ -19,7 +19,17 @@
         <span>AERO<b>LAB</b></span>
       </div>
       <nav class="crumbs">
-        <span v-if="loadState === 'ready' || study">{{ study?.name ?? 'No study' }}</span>
+        <template v-if="loadState === 'ready' || study">
+          <span>{{ study?.name ?? 'No study' }}</span>
+          <!-- reconnecting with a study still on screen: say so, or it looks stuck -->
+          <span v-if="loadState === 'loading'" class="load-note">
+            · {{ reconnecting ? 'Reconnecting…' : 'Loading…' }}
+          </span>
+          <template v-else-if="loadState === 'failed'">
+            <span class="load-note bad">· Can't connect</span>
+            <button class="linkish" @click="openStudio">Try again</button>
+          </template>
+        </template>
         <template v-else-if="loadState === 'failed'">
           <span class="load-note bad">Can't connect</span>
           <button class="linkish" @click="openStudio">Try again</button>
@@ -87,6 +97,7 @@
       :surrogate="surrogateName"
       :agent-model="agentModel"
       :fixed="compact"
+      :creating="creatingStudy"
       @select-study="selectStudy"
       @select-case="pickCase"
       @new-study="newStudy"
@@ -346,6 +357,7 @@
       :reply-missing="replyMissing"
       :loading="loadNote"
       :load-failed="loadState === 'failed'"
+      :creating-study="creatingStudy"
       :agent-model="agentModel"
       :fixed="compact"
       :guest="isGuest"
@@ -654,29 +666,35 @@ async function loadOnce(): Promise<boolean> {
   return id == null || (await selectStudy(id, view.case, true))
 }
 
-let opening = false
-async function openStudio() {
-  if (opening) return
-  opening = true
+// The load in progress, if any: a second caller waits for the same one.
+let opening: Promise<void> | null = null
+function openStudio(): Promise<void> {
+  opening ??= loadWithRetries().finally(() => (opening = null))
+  return opening
+}
+async function loadWithRetries() {
   loadState.value = 'loading'
   reconnecting.value = false
-  try {
-    for (let attempt = 0; ; attempt++) {
-      if (await loadOnce()) {
-        loadState.value = 'ready'
-        break
-      }
-      if (attempt === RETRY_S.length) {
-        loadState.value = 'failed'
-        break
-      }
-      reconnecting.value = true
-      await sleep(RETRY_S[attempt]! * 1000)
+  for (let attempt = 0; ; attempt++) {
+    if (await loadOnce()) {
+      loadState.value = 'ready'
+      break
     }
-  } finally {
-    opening = false
+    if (attempt === RETRY_S.length) {
+      loadState.value = 'failed'
+      break
+    }
+    reconnecting.value = true
+    await sleep(RETRY_S[attempt]! * 1000)
   }
   loadUsage()
+}
+
+// Ready to create a study: the studies are loaded, or a load (started now if none is running)
+// gets there. Without this a click during a reconnect would do nothing at all.
+async function whenReady(): Promise<boolean> {
+  if (loadState.value !== 'ready') await openStudio()
+  return loadState.value === 'ready'
 }
 
 // Back from another app or tab without a reload: catch up on what changed meanwhile (an answer
@@ -915,12 +933,24 @@ watch(baselineFieldKey, () => {
 })
 
 // --- actions -----------------------------------------------------------------------------------
+// Both New study buttons. `creatingStudy` shows a spinner on them and ignores repeat clicks; a
+// cold server can take 10-20 s to answer.
+const creatingStudy = ref(false)
 async function newStudy() {
-  if (loadState.value !== 'ready') return
-  const res = await createStudyApi({ name: 'New study' })
-  if (res.code !== 200) return
-  await loadStudies()
-  await selectStudy(res.data.id)
+  if (creatingStudy.value) return
+  creatingStudy.value = true
+  try {
+    if (!(await whenReady())) {
+      ElMessage.error("Can't reach the server right now. Try again in a moment.")
+      return
+    }
+    const res = await createStudyApi({ name: 'New study' }).catch(() => null)
+    if (res?.code !== 200) return // request.js has shown why
+    await loadStudies()
+    await selectStudy(res.data.id)
+  } finally {
+    creatingStudy.value = false
+  }
 }
 
 // The open study, or a new one when none is open: a first visit can go straight to asking the
@@ -928,7 +958,12 @@ async function newStudy() {
 // turn (name_study in backend/app/agent/agent.py).
 async function ensureStudy(): Promise<number | null> {
   if (studyId.value != null) return studyId.value
-  if (loadState.value !== 'ready') return null // the studies haven't loaded yet
+  // the studies haven't loaded: wait for them, so a new study can't hide one being loaded
+  if (!(await whenReady())) {
+    ElMessage.error("Can't reach the server right now. Try again in a moment.")
+    return null
+  }
+  if (studyId.value != null) return studyId.value // the load opened one
   const res = await createStudyApi({ name: 'New study' })
   if (res.code !== 200) return null
   studyId.value = res.data.id

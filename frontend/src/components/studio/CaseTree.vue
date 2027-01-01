@@ -4,7 +4,17 @@
     <div class="head">
       <span class="eyebrow">Studies</span>
       <span class="tools">
-        <button class="btn ghost icon" title="New study" @click="emit('new-study')">＋</button>
+        <button
+          class="btn ghost icon"
+          :title="creating ? 'Creating a study…' : 'New study'"
+          aria-label="New study"
+          :aria-busy="creating"
+          :disabled="creating"
+          @click="emit('new-study')"
+        >
+          <span v-if="creating" class="spinner" />
+          <template v-else>＋</template>
+        </button>
         <button
           v-if="!fixed"
           class="btn ghost icon"
@@ -68,6 +78,7 @@ defineProps<{
   surrogate: string
   agentModel: string | null
   fixed?: boolean // no hide button (the phone layout, where it is a tab of its own)
+  creating?: boolean // a new study is on its way: show it on the + and ignore repeat clicks
 }>()
 const emit = defineEmits<{
   hide: []
