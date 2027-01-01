@@ -32,14 +32,24 @@ export const verifyCaseApi = (caseId: number, options?: VerifyOptions) =>
   call<Job>({ url: `/api/cases/${caseId}/verify`, method: 'post', data: options })
 export const listMessagesApi = (studyId: number) =>
   call<Message[]>({ url: `/api/studies/${studyId}/messages`, method: 'get' })
-// The agent may call the LLM several times; allow longer than the default 30 s.
+// The agent may call the LLM several times and the surrogate on new airfoils; a first answer on a
+// fresh server can pass two minutes. Wait as long as the server does (Cloud Run --timeout 300).
 export const chatApi = (studyId: number, message: string) =>
   call<Message>({
     url: `/api/studies/${studyId}/chat`,
     method: 'post',
     data: { message },
-    timeout: 120000
+    timeout: 300000
   })
+// Fire and forget: gets the server's surrogate ready for the starter prompts (POST /api/warm).
+// It can take a minute on a fresh server, and failing it only means a slower first answer.
+export const warmApi = () =>
+  call<{ state: string; prepared: number }>({
+    url: '/api/warm',
+    method: 'post',
+    timeout: 300000,
+    quiet: true
+  }).catch(() => null)
 // 404 (no field for this case, e.g. a thin-airfoil prediction) is a normal answer here, so the
 // global error toast is skipped and the caller gets null.
 export const getFieldApi = (caseId: number, source = 'gnn') =>

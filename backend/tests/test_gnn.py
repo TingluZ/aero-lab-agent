@@ -319,6 +319,25 @@ def test_gnn_prediction_has_members_signals_and_fields(gnn):
     assert (settings.FIELDS_DIR / pred.fields_path).exists()
 
 
+def test_warm_prepares_meshes_once_and_saves_nothing(gnn, client, db, monkeypatch):
+    """POST /api/warm morphs the starter airfoils ahead of time: the first call does the work and
+    records its compute as a cost row, a repeat finds them cached, and no field file is written."""
+    from app.models.usage import UsageEvent
+
+    monkeypatch.setattr(settings, "WARM_AIRFOILS", ["NACA 3311", "NACA 5313"])
+    auth = register_and_login(client)
+    first = client.post("/api/warm", headers=auth).json()["data"]
+    assert first == {"state": "ready", "prepared": 2 * GnnPredictor.N_MEMBERS}
+    again = client.post("/api/warm", headers=auth).json()["data"]
+    assert again == {"state": "ready", "prepared": 0}
+    rows = db.query(UsageEvent).filter_by(kind="warm").all()
+    assert len(rows) == 1 and rows[0].cost_usd > 0 and rows[0].meta["prepared"] == 4
+    assert not (settings.FIELDS_DIR).exists() or not any(settings.FIELDS_DIR.iterdir())
+    # a prediction on a warmed airfoil reuses the prepared meshes
+    assert gnn.warm(["NACA 3311"]) == 0
+    assert math.isfinite(gnn.predict(CaseInput("NACA 3311", aoa_deg=2, u_inf=40)).cl)
+
+
 def test_missing_artifacts_give_a_clear_error(tmp_path):
     with pytest.raises(RuntimeError, match="fetch_gnn_artifacts"):
         GnnPredictor(artifact_dir=tmp_path).predict(CaseInput("NACA 2412", 4, 50))

@@ -4,6 +4,7 @@ This is phase 0 of the request flow in the design doc: no LLM yet. The agent (ph
 call create_case() as a tool, so everything it reports traces back to a stored Result.
 """
 
+import threading
 import time
 
 import logfire
@@ -19,6 +20,38 @@ from app.services.job_service import finish_job
 from app.services.study_service import get_owned_study
 from app.surrogate import CaseInput, evaluate_trust, get_predictor, parse_naca
 from app.surrogate import fields as field_store
+
+_warming = threading.Lock()
+
+
+def warm_surrogate(db: Session, user: User) -> dict:
+    """Prepare settings.WARM_AIRFOILS on this instance (POST /api/warm). The Studio calls it on
+    open, so a fresh Cloud Run instance loads the model and morphs the starter prompts' airfoils
+    while a new user reads the welcome, not during their first question. It's work inside a
+    request on purpose: Cloud Run gives an instance CPU only while a request is open.
+
+    Not a chat message and not a prediction, so it counts against no daily limit; its compute
+    time is recorded as a cost row when it did any work. One warm-up runs at a time per
+    instance; a second caller is told it's already under way."""
+    usage_service.check_budget(db, user)
+    if not _warming.acquire(blocking=False):
+        return {"state": "warming", "prepared": 0}
+    try:
+        started = time.perf_counter()
+        prepared = get_predictor(settings.PREDICTOR).warm(settings.WARM_AIRFOILS)
+        seconds = time.perf_counter() - started
+    finally:
+        _warming.release()
+    if prepared:
+        usage_service.record(
+            db,
+            user,
+            "warm",
+            cost_usd=usage_service.compute_cost(seconds),
+            prepared=prepared,
+            seconds=round(seconds, 2),
+        )
+    return {"state": "ready", "prepared": prepared}
 
 
 def create_case(

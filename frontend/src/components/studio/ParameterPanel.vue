@@ -30,7 +30,7 @@
     <div v-if="outside" class="hint warn">Outside training range</div>
     <div class="foot">
       <span class="code num">{{ code }}</span>
-      <button class="btn primary" :disabled="disabled || busy" @click="run">
+      <button class="btn primary" :disabled="busy" @click="run">
         {{ busy ? 'Running…' : 'Run surrogate' }}
       </button>
     </div>
@@ -46,7 +46,7 @@ import type { Case } from '@/types/api'
 const U_MIN = (2e6 * 1.56e-5) / 1
 const U_MAX = (6e6 * 1.56e-5) / 1
 
-const props = defineProps<{ source: Case | null; disabled: boolean; busy: boolean }>()
+const props = defineProps<{ source: Case | null; busy: boolean }>()
 const emit = defineEmits<{ run: [data: { airfoil: string; aoa_deg: number; u_inf: number }] }>()
 
 type Key = 'm' | 'p' | 't' | 'aoa' | 'u'
