@@ -95,7 +95,6 @@ def run(out: Path, only: list[int] | None, iterations: int, procs: int, level: s
             "gnn": {"cl": pred.cl, "cd": pred.cd},
             "gate": {
                 "verdict": trust["verdict"],
-                "drag_validated": trust["drag"]["validated"],
                 "failed": [r["check"] for r in trust["reasons"] if not r["passed"]],
                 "checks": {
                     r["check"]: {"value": r["value"], "threshold": r["threshold"]}

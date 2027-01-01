@@ -48,7 +48,6 @@ def run(out: Path, root: Path) -> None:
         foil, u, aoa = from_airfrans_name(name)
         start = time.perf_counter()
         pred = gnn.predict(CaseInput(foil.code, aoa_deg=aoa, u_inf=u), foil=foil)
-        signals = {k: v for k, v in pred.signals.items() if k != "drag_note"}
         row = {
             "name": name,
             "aoa": aoa,
@@ -58,7 +57,7 @@ def run(out: Path, root: Path) -> None:
             "cd": pred.cd,
             "coefficients": pred.meta["coefficients"],
             "template_id": pred.meta["members"][0]["template_id"],
-            "signals": signals,
+            "signals": pred.signals,
             "truth": truth,
             "seconds": time.perf_counter() - start,
         }
@@ -86,7 +85,6 @@ def summary(path: Path) -> None:
     cd_rel = np.abs(cd_err) / col(lambda r: r["truth"]["cd"])
     aoa = col(lambda r: r["aoa"])
     verdict = np.array([r["trust"]["verdict"] for r in rows])
-    validated = col(lambda r: r["trust"]["drag"]["validated"]).astype(bool)
 
     print(f"## {len(rows)} AirfRANS test airfoils, app path\n")
     print("| | Cl MAE | Cl max | Cd MAE | Cd bias | Cd error, median / 95th / max | Cd <= 0 |")
@@ -127,14 +125,14 @@ def summary(path: Path) -> None:
         )
 
     print("\n### Gate (trust.py as it is now)\n")
-    print("| verdict | cases | Cl MAE | Cl max | Cd error, median / max | drag validated |")
-    print("|---|---:|---:|---:|---:|---:|")
+    print("| verdict | cases | Cl MAE | Cl max | Cd error, median / max |")
+    print("|---|---:|---:|---:|---:|")
     for v in ("trusted", "doubtful", "out_of_envelope"):
         m = verdict == v
         if m.any():
             print(
                 f"| {v} | {m.sum()} | {cl_err[m].mean():.4f} | {cl_err[m].max():.3f} | "
-                f"{np.median(cd_rel[m]):.1%} / {cd_rel[m].max():.1%} | {validated[m].sum()} |"
+                f"{np.median(cd_rel[m]):.1%} / {cd_rel[m].max():.1%} |"
             )
     failed: dict[str, int] = {}
     for r in rows:

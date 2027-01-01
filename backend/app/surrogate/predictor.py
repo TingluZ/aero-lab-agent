@@ -108,23 +108,6 @@ class ThinAirfoilPredictor:
         return float(-np.trapezoid(integrand, theta) / math.pi)
 
 
-# Drag notes. No digits on purpose: the agent may quote them, and its answers may only hold
-# numbers from tools.
-# A model without the wall-shear output (forces-v2 and older, decision 0017): never validated.
-GNN_DRAG_NOTE = (
-    "Drag from the GNN is not validated: on the AirfRANS test airfoils its Cd error is about as "
-    "large as Cd itself, it can come out negative, and it ranks airfoils in the wrong order. "
-    "Lift is usable; treat Cd and L/D as unverified until a solver run checks them."
-)
-# forces-v3 (decision 0022): its drag is validated when the gate trusts the case (trust.py,
-# DRAG_VALIDATED_NOTE); otherwise the case is one the gate doubts, and this note says why not.
-GNN_V3_DRAG_NOTE = (
-    "Drag is not validated for this case: the trust gate doubts it, and the GNN's drag is only "
-    "validated where its lift is trusted. Treat Cd and L/D as unverified until a solver run "
-    "checks them."
-)
-
-
 class GnnArtifactsMissing(RuntimeError):
     pass
 
@@ -368,7 +351,6 @@ class GnnPredictor:
                 "seed_cl": seed_cl,
                 "seed_cd": seed_cd,
                 "latency_ms": (time.perf_counter() - start) * 1e3,
-                "caveat": "see the trust gate's drag flag for whether Cd is validated",
             },
             signals={
                 "cl_seeds": seed_cl,
@@ -380,9 +362,6 @@ class GnnPredictor:
                 "cd": float(coeffs.cd),
                 "cl": float(coeffs.cl),
                 "cl_theory": float(cl_theory),
-                # a wall-shear model's drag can be validated by the gate (forces-v3)
-                "drag_validatable": model.wall_shear and bool(seeds),
-                "drag_note": GNN_V3_DRAG_NOTE if model.wall_shear else GNN_DRAG_NOTE,
             },
         )
 

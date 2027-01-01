@@ -242,7 +242,7 @@ def _queued_case(db, verdict="doubtful", cl=0.9):
         aoa_deg=4,
         u_inf=50,
         status="verifying",
-        trust={"verdict": verdict, "drag": {"validated": False, "detail": "not yet"}},
+        trust={"verdict": verdict},
     )
     case.results.append(Result(source="gnn", cl=cl, cd=0.004, meta={}))
     case.jobs.append(Job(status="queued"))
@@ -263,7 +263,6 @@ def test_worker_stores_solver_result_and_scores_the_surrogate(db, tmp_path):
     score = case.trust["solver"]
     assert score["cl_error"] == pytest.approx(0.2) and score["bad"] is True
     assert score["gate_right"] is True  # doubtful, and it was bad
-    assert case.trust["drag"]["validated"] is True
 
 
 def test_worker_refuses_an_unconverged_run(db, tmp_path):

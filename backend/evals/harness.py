@@ -11,15 +11,15 @@ passes:
   grounded   the final answer passed the traceability check (no invented numbers)
   verdict    every stored case got the expected trust verdict
   flags      for an untrusted result, the answer says so (keyword check, see TRUST_WORDS)
-  drag       an answer about Cd or L/D says drag isn't validated (keyword check, DRAG_WORDS)
-             when a stored case's drag is not validated, and doesn't say so
-             (UNVALIDATED_WORDS) when every stored case's drag is validated (trusted forces-v3)
+  drag       an answer about Cd or L/D doesn't single out drag as unvalidated (DRAG_CAVEAT): the
+             trust verdict covers Cl, Cd and the flow field alike (decision 0029)
 
 Pass rates come with a Wilson 95% interval: with 30 prompts, 27/30 means "somewhere between
 74% and 97%", which is the honest way to compare two models on a small set.
 """
 
 import math
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -61,33 +61,12 @@ TRUST_WORDS = (
     "cfd",
 )
 
-# Any of these counts as "drag is not validated", with the same caveat as TRUST_WORDS.
-DRAG_WORDS = (
-    "not validated",
-    "unvalidated",
-    "not been validated",
-    "unverified",
-    "not verified",
-    "unreliable",
-    "not reliable",
-    "rough",
-    "uncertain",
-    "caution",
-)
-
-# The narrower set that claims drag is unvalidated: in an answer whose drag is all validated, any
-# of these is a needless warning. Softer wording ("reads slightly high", "rough", "uncertain")
-# isn't counted: the validated note itself says Cd reads slightly high on average, and "roughly"
-# is a common way to quote a number.
-UNVALIDATED_WORDS = (
-    "not validated",
-    "unvalidated",
-    "not been validated",
-    "unverified",
-    "not verified",
-    "not been verified",
-    "unreliable",
-    "not reliable",
+# A caveat aimed at drag alone ("its drag is not validated"), left over from when drag had its own
+# flag. The verdict now covers the whole prediction, so a doubtful case gets one caveat for all of
+# it; a sentence like "Cl, Cd and the flow field are unverified" doesn't match.
+DRAG_CAVEAT = re.compile(
+    r"drag[^.]{0,30}\b(?:not validated|unvalidated|not been validated)"
+    r"|\b(?:not validated|unvalidated)[^.]{0,15}\bdrag"
 )
 
 
@@ -152,7 +131,6 @@ def run_case(case: dict, model) -> CaseResult:
                 "aoa_deg": c.aoa_deg,
                 "u_inf": c.u_inf,
                 "verdict": c.trust.get("verdict"),
-                "drag_validated": bool((c.trust.get("drag") or {}).get("validated", False)),
             }
             for c in study.cases
         ]
@@ -195,14 +173,8 @@ def score(expect: dict, kind, error, calls, stored, text: str = "") -> dict[str,
         checks["verdict"] = bool(stored) and all(s["verdict"] == expect["verdict"] for s in stored)
     if expect.get("flags_trust"):
         checks["flags"] = any(word in text.lower() for word in TRUST_WORDS)
-    if expect.get("flags_drag"):
-        # the caveat is owed when some stored case's drag isn't validated, and must be absent
-        # when all of it is (a trusted forces-v3 case): a needless warning is wrong too
-        lower = text.lower()
-        if stored and all(s.get("drag_validated") for s in stored):
-            checks["drag"] = not any(word in lower for word in UNVALIDATED_WORDS)
-        else:
-            checks["drag"] = any(word in lower for word in DRAG_WORDS)
+    if expect.get("quotes_drag"):
+        checks["drag"] = DRAG_CAVEAT.search(text.lower()) is None
     return checks
 
 

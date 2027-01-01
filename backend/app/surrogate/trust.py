@@ -33,10 +33,10 @@ Thresholds (forces-v3, decision 0022): each soft check's 97.5th percentile over 
 airfoils run through this app's path (morphed meshes). Together they mark 29 of 200 doubtful:
 trusted ones have Cl MAE 0.007 (worst 0.034), doubtful ones 0.019 (worst 0.141, caught).
 
-Drag gets its own flag, outside the verdict: {"validated": bool, "detail": why}. It is validated
-only for a model trained for drag (forces-v3: signals["drag_validatable"]) in a trusted case; on
-the test airfoils those cases' Cd is within 3.7% of CFD at the median and 12% at the 95th
-percentile, never negative. The textbook baseline and older GNNs are never validated.
+The verdict covers everything the surrogate returns for a case: Cl, Cd and the flow field come
+from the same model run, so there is no separate flag for drag (decision 0029). On the test
+airfoils the trusted cases' Cd is within 3.7% of CFD at the median and 12% at the 95th
+percentile, never negative.
 
 score: 1 - (worst soft value / its threshold) / 2, clipped to [0, 1]. 0.5 is the boundary:
 above it every soft check passed. It ranks cases; it is not a probability.
@@ -74,18 +74,6 @@ SEED_CL_SPREAD = 0.045  # max - min Cl across the 3 seeds (median 0.014, max 0.0
 MESH_CL_SPREAD = 0.01  # |Cl| difference of model.pt on 2 template meshes (median 0.002)
 WALL_SLIP = 0.026  # mean |u| / U on the surface (median 0.011)
 FREESTREAM = 0.052  # mean | |u| / U - 1 | upstream of x = -1.5 chords (median 0.037)
-# Drag: validated only for a drag-trained model in a trusted case (decision 0022). No digits in
-# these notes: the agent may quote them, and its answers may only hold numbers from tools.
-DRAG_VALIDATED_NOTE = (
-    "Drag validated: the GNN was trained for drag, and on the AirfRANS test airfoils its Cd for "
-    "cases the gate trusts is usually within a few percent of CFD (the worst several times "
-    "that), never negative, and ranks airfoils in the right order. It reads slightly high on "
-    "average, from the pressure drag."
-)
-BASELINE_DRAG_NOTE = (
-    "Drag from the textbook baseline is a flat-plate friction estimate with a thickness factor: "
-    "no pressure drag and no stall, so treat Cd and L/D as rough."
-)
 NOVELTY_PERCENTILE = 95
 # Baseline agreement: in attached flow thin-airfoil theory is within 0.12 of CFD Cl on the 20
 # exported test simulations (mean 0.06), so a surrogate further than this from it is suspect.
@@ -197,8 +185,7 @@ def check_mesh(cl_meshes: list[float]) -> dict:
 
 
 def check_physics(wall_slip: float, freestream_error: float) -> dict:
-    """Flow checks only. A negative Cd used to fail here too; since decision 0017 drag has its own
-    flag (never validated yet), so an unreliable drag no longer marks a good lift as doubtful."""
+    """Flow checks only: wall slip and the upstream speed."""
     worst = max(wall_slip / WALL_SLIP, freestream_error / FREESTREAM)
     detail = (
         f"wall velocity {wall_slip:.3f} U (limit {WALL_SLIP:g}), upstream speed off by "
@@ -221,7 +208,7 @@ def check_baseline(cl: float, cl_theory: float) -> dict:
 
 def evaluate(foil: NacaAirfoil, aoa_deg: float, u_inf: float, signals: dict | None) -> dict:
     """Run every check that applies. `signals` come from the predictor: {"cl_seeds": [...],
-    "cl_meshes": [...], "wall_slip", "freestream_error", "cd", "cl", "cl_theory", "drag_note"};
+    "cl_meshes": [...], "wall_slip", "freestream_error", "cd", "cl", "cl_theory"};
     the analytic baseline has none. Cases stored before the seed ensemble have "cl_members"
     (template meshes), read as cl_meshes."""
     signals = signals or {}
@@ -254,19 +241,9 @@ def evaluate(foil: NacaAirfoil, aoa_deg: float, u_inf: float, signals: dict | No
         worst = max(c["value"] / c["threshold"] for c in soft)
         score = float(np.clip(1 - worst / 2, 0, 1))
         verdict = "trusted" if all(c["passed"] for c in soft) else "doubtful"
-    # drag is reported apart from the verdict. A model trained for drag (forces-v3) has it
-    # validated where the gate trusts the case: on the AirfRANS test airfoils the trusted cases'
-    # Cd is within a few percent of CFD (decision 0022). Older models and the baseline: never.
-    drag_ok = bool(signals.get("drag_validatable")) and verdict == "trusted"
     return {
         "verdict": verdict,
         "score": score,
         "in_envelope": envelope.in_envelope,  # kept for rows stored before the trust gate
         "reasons": checks,
-        "drag": {
-            "validated": drag_ok,
-            "detail": DRAG_VALIDATED_NOTE
-            if drag_ok
-            else signals.get("drag_note", BASELINE_DRAG_NOTE),
-        },
     }

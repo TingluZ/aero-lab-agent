@@ -37,8 +37,6 @@
       </ul>
     </details>
 
-    <p v-if="drag" class="drag">{{ drag }}</p>
-
     <div v-if="actions && !view.verified && view.label !== 'Trusted'" class="actions">
       <template v-if="cfdState">
         <span class="note">{{ cfdState }}</span>
@@ -54,7 +52,7 @@
 
 <script setup lang="ts">
 import { computed, inject } from 'vue'
-import { caseLabel, checkLines, dragNote, trustView, verdictMeaning } from '@/lib/trust'
+import { caseLabel, checkLines, trustView, verdictMeaning } from '@/lib/trust'
 import { TRUST_ACTIONS } from '@/lib/trustActions'
 import type { Case } from '@/types/api'
 
@@ -67,7 +65,6 @@ const view = computed(() => trustView(props.case))
 const lines = computed(() => checkLines(props.case))
 const failed = computed(() => lines.value.filter((l) => !l.passed))
 const passed = computed(() => lines.value.filter((l) => l.passed))
-const drag = computed(() => dragNote(props.case))
 
 // A run already queued or going: say so instead of offering another.
 const cfdState = computed(() => {
@@ -181,12 +178,6 @@ const barWidth = (ratio: number) => Math.min(100, Math.max(0, ratio * 50))
 }
 .passed .checks {
   margin-top: 6px;
-}
-.drag {
-  color: var(--text-3);
-  font-size: 11.5px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
 }
 .actions {
   display: flex;
